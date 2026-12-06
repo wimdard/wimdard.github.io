@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Сон и еда</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:var(--tg-theme-bg-color,#fff);--bg2:var(--tg-theme-secondary-bg-color,#f2f2f7);--text:var(--tg-theme-text-color,#111);--hint:var(--tg-theme-hint-color,#8e8e93);--accent:var(--tg-theme-button-color,#3b82f6);--accentText:var(--tg-theme-button-text-color,#fff);--me:#3b82f6;--her:#ec4899}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.4 -apple-system,system-ui,sans-serif;background:var(--bg2);color:var(--text);padding:12px 12px 90px}
+.card{background:var(--bg);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--hint);margin:0 0 8px;font-weight:600}
+.big{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.muted{color:var(--hint);font-size:13px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--bg2);color:var(--text);cursor:pointer}
+button.primary,button.on{background:var(--accent);color:var(--accentText);font-weight:600}
+button.wide{width:100%}
+input{font:inherit;padding:10px;border-radius:10px;border:1px solid rgba(127,127,127,.25);background:var(--bg);color:var(--text);width:100%;margin-top:4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.meal,.day{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid rgba(127,127,127,.12);font-variant-numeric:tabular-nums}
+.meal:last-child,.day:last-child{border:0}
+.tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--bg);border-top:1px solid rgba(127,127,127,.15);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+.tabs button{flex:1;background:none;font-size:12px;padding:4px 0;color:var(--hint)}
+.tabs button.active{color:var(--accent);font-weight:600}
+.tabs b{display:block;font-size:20px}
+.stars button{padding:8px 10px}
+.legend{margin-top:6px}
+.legend span{display:inline-flex;align-items:center;gap:5px;margin-right:14px;font-size:13px}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+summary{cursor:pointer}
+.hidden{display:none}
+#msg{text-align:center;padding:60px 20px;color:var(--hint)}
+</style>
+</head>
+<body>
+<div id="msg">Загрузка…</div>
+<div id="app" class="hidden">
+  <section id="tab-today"></section>
+  <section id="tab-week" class="hidden"></section>
+  <section id="tab-pair" class="hidden"></section>
+  <section id="tab-settings" class="hidden"></section>
+</div>
+<nav class="tabs hidden" id="tabs">
+  <button data-tab="today" class="active"><b>📊</b>Сегодня</button>
+  <button data-tab="week"><b>📈</b>Неделя</button>
+  <button data-tab="pair"><b>💞</b>Пара</button>
+  <button data-tab="settings"><b>⚙️</b>Настройки</button>
+</nav>
+<script>
+const API = "https://uzgciarcoxmyhgrvhkkd.supabase.co/functions/v1/smart-api";
+const tg = window.Telegram.WebApp; tg.ready(); tg.expand();
+const KINDS = {breakfast:"🍳 Завтрак", lunch:"🥗 Обед", dinner:"🍝 Ужин", snack:"🍎 Перекус"};
+const DOW = ["Вс","Пн","Вт","Ср","Чт","Пт","Сб"];
+let data = null, tab = "today", busy = false;
+let form = {kind: guessKind(), kcal: "", note: ""};
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hm = m => m ? `${Math.floor(m/60)}ч ${String(Math.round(m)%60).padStart(2,"0")}м` : "–";
+const fmtDay = d => d.slice(8,10) + "." + d.slice(5,7);
+const dow = d => DOW[new Date(d + "T12:00:00Z").getUTCDay()];
+function guessKind(){ const h = new Date().getHours(); return h < 11 ? "breakfast" : h < 16 ? "lunch" : h < 21 ? "dinner" : "snack"; }
+function fail(t){ $("#msg").textContent = t; $("#msg").classList.remove("hidden"); $("#app").classList.add("hidden"); $("#tabs").classList.add("hidden"); }
+
+async function call(action, extra = {}) {
+  if (busy) return false; busy = true;
+  try {
+    const r = await fetch(API, {method:"POST", headers:{"content-type":"application/json","x-init-data":tg.initData}, body: JSON.stringify({action, ...extra})});
+    const j = await r.json();
+    if (!r.ok) {
+      if (j.error === "not_registered") { fail("Сначала открой бота, нажми /start и введи код приглашения."); return false; }
+      if (j.error === "auth") { fail("Открой приложение заново через кнопку в боте."); return false; }
+      if (j.error === "no_open") { tg.showAlert("Не вижу, во сколько ты лёг(ла). Введи время сна вручную."); return false; }
+      tg.showAlert(j.error || ("Ошибка " + r.status)); return false;
+    }
+    data = j; render();
+    if (action !== "dashboard") tg.HapticFeedback?.notificationOccurred("success");
+    return true;
+  } catch (e) { fail("Нет связи с сервером 😕 Попробуй ещё раз."); return false; }
+  finally { busy = false; }
+}
+
+function render(){
+  $("#msg").classList.add("hidden"); $("#app").classList.remove("hidden"); $("#tabs").classList.remove("hidden");
+  for (const t of ["today","week","pair","settings"]) $("#tab-" + t).classList.toggle("hidden", t !== tab);
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  ({today:renderToday, week:renderWeek, pair:renderPair, settings:renderSettings})[tab]();
+}
+const todayOf = p => p.days[p.days.length - 1] || {kcal:0, meals:0, sleep_min:0, quality:null};
+const mealList = p => p.meals.map(m => `<div class="meal"><span>${m.hm} ${KINDS[m.kind]}${m.note ? ` <span class="muted">· ${esc(m.note)}</span>` : ""}</span><b>${m.kcal}</b></div>`).join("") || '<div class="muted">пока ничего</div>';
+
+function renderToday(){
+  const me = data.me, d = todayOf(me);
+  const sleepBtn = me.open
+    ? `<div class="muted" style="margin-bottom:6px">🌙 Лёг(ла) в ${new Date(me.open.bed_at).toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit"})}</div><button class="primary wide" onclick="call('wake')">☀️ Доброе утро</button>`
+    : `<button class="wide" onclick="call('bed')">🌙 Иду спать</button>`;
+  const rate = me.last && !me.last.quality && d.sleep_min
+    ? `<div class="muted" style="margin-top:10px">Как спалось?</div><div class="row stars">${[1,2,3,4,5].map(n => `<button onclick="call('quality',{id:${me.last.id},n:${n}})">${n}⭐</button>`).join("")}</div>` : "";
+  $("#tab-today").innerHTML = `
+  <div class="card"><h2>😴 Сон</h2>
+    <div class="big">${hm(d.sleep_min)}</div>
+    <div class="muted">${d.quality ? "⭐ " + d.quality : (d.sleep_min ? "без оценки" : "сегодня ещё не записан")}</div>
+    ${rate}
+    <div style="margin-top:12px">${sleepBtn}</div>
+    <details style="margin-top:12px"><summary class="muted">Ввести время вручную</summary>
+      <div class="grid2" style="margin-top:8px">
+        <label class="muted">Лёг(ла)<input type="time" id="bed" value="23:30"></label>
+        <label class="muted">Встал(а)<input type="time" id="wake" value="07:30"></label>
+      </div>
+      <button class="wide" style="margin-top:8px" onclick="call('sleep',{bed:$('#bed').value,wake:$('#wake').value})">Сохранить сон</button>
+    </details>
+  </div>
+  <div class="card"><h2>🍽 Еда сегодня</h2>
+    <div class="big">${d.kcal} <span class="muted">ккал</span></div>
+    ${mealList(me)}
+  </div>
+  <div class="card"><h2>➕ Добавить еду</h2>
+    <div class="grid2">${Object.entries(KINDS).map(([k,v]) => `<button class="${form.kind === k ? "on" : ""}" onclick="form.kind='${k}';renderToday()">${v}</button>`).join("")}</div>
+    <div class="row" style="margin-top:10px">${[100,200,300,400,500,700].map(n => `<button class="${+form.kcal === n ? "on" : ""}" onclick="form.kcal=${n};renderToday()">${n}</button>`).join("")}</div>
+    <div class="grid2" style="margin-top:6px">
+      <input type="number" inputmode="numeric" placeholder="ккал" value="${esc(form.kcal)}" oninput="form.kcal=this.value">
+      <input placeholder="что ели" value="${esc(form.note)}" oninput="form.note=this.value">
+    </div>
+    <button class="primary wide" style="margin-top:10px" onclick="addMeal()">Добавить</button>
+  </div>
+  <button class="wide" onclick="tg.showConfirm('Удалить последнюю запись?', ok => ok && call('undo'))">↩️ Отменить последнюю запись</button>`;
+}
+async function addMeal(){
+  const kcal = parseInt(form.kcal);
+  if (!(kcal >= 1 && kcal <= 5000)) return tg.showAlert("Укажи калории от 1 до 5000");
+  const saved = {kind: form.kind, kcal, note: form.note || null};
+  form = {kind: guessKind(), kcal: "", note: ""};
+  if (!(await call("meal", saved))) { form = {kind: saved.kind, kcal: String(kcal), note: saved.note || ""}; renderToday(); }
+}
+
+function chart(title, toVal, fmt){
+  const series = [data.me, data.partner].filter(Boolean);
+  const labels = data.me.days.map(d => fmtDay(d.day));
+  const vals = series.map(s => s.days.map(toVal));
+  const max = Math.max(1, ...vals.flat().filter(v => v != null));
+  const W = 320, H = 150, L = 8, R = 8, n = labels.length;
+  const x = i => L + i * (W - L - R) / Math.max(1, n - 1), y = v => H - 22 - (v / max) * (H - 44);
+  const colors = ["var(--me)", "var(--her)"];
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="color:var(--text)">`;
+  svg += `<line x1="${L}" x2="${W-R}" y1="${H-22}" y2="${H-22}" stroke="currentColor" opacity=".15"/>`;
+  svg += `<text x="${L}" y="12" font-size="10" fill="currentColor" opacity=".5">макс ${fmt(max)}</text>`;
+  labels.forEach((l, i) => { if (i % 3 === 0 || i === n - 1) svg += `<text x="${x(i)}" y="${H-6}" font-size="9" text-anchor="middle" fill="currentColor" opacity=".5">${l}</text>`; });
+  vals.forEach((v, si) => {
+    let path = "", pen = false, dots = "";
+    v.forEach((val, i) => {
+      if (val == null) { pen = false; return; }
+      path += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(val).toFixed(1) + " "; pen = true;
+      dots += `<circle cx="${x(i)}" cy="${y(val)}" r="3" fill="${colors[si]}"/>`;
+    });
+    if (path) svg += `<path d="${path}" fill="none" stroke="${colors[si]}" stroke-width="2.5" stroke-linejoin="round"/>`;
+    svg += dots;
+  });
+  svg += "</svg>";
+  return `<div class="card"><h2>${title}</h2>${svg}<div class="legend">${series.map((s,i) => `<span><i class="dot" style="background:${colors[i]}"></i>${esc(s.name)}</span>`).join("")}</div></div>`;
+}
+function summary(p){
+  const w = p.days.slice(-7), eat = w.filter(d => d.meals > 0), sl = w.filter(d => d.sleep_min > 0);
+  const k = eat.length ? Math.round(eat.reduce((a,d) => a + d.kcal, 0) / eat.length) : "–";
+  const s = sl.length ? hm(sl.reduce((a,d) => a + d.sleep_min, 0) / sl.length) : "–";
+  return `<div class="grid2"><div><div class="muted">Еда в среднем</div><div class="big">${k}</div><div class="muted">ккал в день</div></div><div><div class="muted">Сон в среднем</div><div class="big">${s}</div><div class="muted">за 7 дней</div></div></div>`;
+}
+const dayList = p => p.days.slice(-7).reverse().map(d => `<div class="day"><span>${dow(d.day)} ${fmtDay(d.day)}</span><span>🍽 ${d.meals ? d.kcal : "–"} · 😴 ${hm(d.sleep_min)}${d.quality ? " ⭐" + d.quality : ""}</span></div>`).join("");
+
+function renderWeek(){
+  $("#tab-week").innerHTML =
+    `<div class="card"><h2>📈 Твоя неделя</h2>${summary(data.me)}</div>` +
+    chart("🍽 Калории за 14 дней", d => d.meals ? d.kcal : null, v => Math.round(v)) +
+    chart("😴 Сон за 14 дней", d => d.sleep_min ? d.sleep_min / 60 : null, v => v.toFixed(1) + "ч") +
+    `<div class="card"><h2>По дням</h2>${dayList(data.me)}</div>`;
+}
+function renderPair(){
+  const p = data.partner;
+  if (!p) { $("#tab-pair").innerHTML = `<div class="card">💌 Вторая половинка ещё не подключилась. Отправь ей ссылку на бота и код приглашения.</div>`; return; }
+  const d = todayOf(p);
+  $("#tab-pair").innerHTML = `
+  <div class="card"><h2>💞 Сегодня у ${esc(p.name)}</h2>
+    <div class="grid2">
+      <div><div class="muted">Сон</div><div class="big">${hm(d.sleep_min)}</div><div class="muted">${p.open ? "🌙 сейчас спит" : (d.quality ? "⭐ " + d.quality : "&nbsp;")}</div></div>
+      <div><div class="muted">Еда</div><div class="big">${d.kcal}</div><div class="muted">ккал</div></div>
+    </div>
+    <div style="margin-top:10px">${mealList(p)}</div>
+  </div>
+  <div class="card"><h2>Неделя ${esc(p.name)}</h2>${summary(p)}<div style="margin-top:10px">${dayList(p)}</div></div>`;
+}
+function renderSettings(){
+  const m = data.me, t = m.times;
+  const rows = [["sleep","🌅 Записать сон"],["lunch","🥗 Обед"],["dinner","🍝 Ужин"],["bed","🌙 Пора спать"]];
+  $("#tab-settings").innerHTML = `
+  <div class="card"><h2>👤 Профиль</h2>
+    <label class="muted">Имя<input id="s-name" value="${esc(m.name)}" maxlength="30"></label>
+    <label class="muted" style="display:block;margin-top:10px">Часовой пояс<input id="s-tz" value="${esc(m.tz)}"></label>
+  </div>
+  <div class="card"><h2>⏰ Напоминания</h2>
+    <label class="row" style="justify-content:space-between"><span>Включены</span><input type="checkbox" id="s-rem" ${m.reminders ? "checked" : ""} style="width:22px;height:22px"></label>
+    <div class="grid2" style="margin-top:10px">${rows.map(([k,l]) => `<label class="muted">${l}<input type="time" id="s-${k}" value="${t[k]}"></label>`).join("")}</div>
+  </div>
+  <button class="primary wide" onclick="saveSettings()">Сохранить</button>`;
+}
+async function saveSettings(){
+  const ok = await call("settings", {
+    name: $("#s-name").value.trim(), tz: $("#s-tz").value.trim(), reminders: $("#s-rem").checked,
+    times: {sleep: $("#s-sleep").value, lunch: $("#s-lunch").value, dinner: $("#s-dinner").value, bed: $("#s-bed").value}
+  });
+  if (ok) tg.showAlert("Сохранено ✅");
+}
+
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+if (!tg.initData) fail("Открой это приложение из Telegram, через кнопку в боте.");
+else call("dashboard");
+</script>
+</body>
+</html>
