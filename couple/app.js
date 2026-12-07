@@ -196,15 +196,19 @@ function viewToday() {
   const night = me.open || new Date().getHours() >= 19 || new Date().getHours() < 6;
   const pct = Math.min(100, Math.round((d.sleep_min / g.sleep) * 100));
   const f = foodOf(d), gn = goodN(f);
+  const naps = napsFor(me, d.day), napSum = naps.reduce((a, n) => a + n.dur, 0);
+  const split = napSum ? `<div class="split"><span>🌙 ночью ${hm(d.sleep_min - napSum)}</span><span>💤 днём ${hm(napSum)}</span></div>` : "";
 
   return strip + streakChips(me) + `
   <div class="hero fade ${night ? "" : "day"}">
     <div class="label">Сон <button class="link" onclick="openSleep()">✎ изменить</button></div>
     <div class="num">${hm(d.sleep_min)}</div>
+    ${split}
     <div class="goal"><i style="width:${pct}%"></i></div>
     <div class="gl">цель ${hm(g.sleep)}${d.sleep_min ? ` · ${pct}%${pct >= 100 ? " ✓" : ""}` : ""}</div>
     ${sleepSub}
-    <div style="height:56px"></div>${sleepBtn}
+    ${me.open ? "" : `<button class="napbtn" onclick="openNap()">＋ дневной сон</button>`}
+    <div style="height:${me.open ? 56 : 14}px"></div>${sleepBtn}
   </div>
   <div class="card fade">
     <div class="label">Еда <span class="goalpill ${gn >= g.food ? "ok" : ""}">${gn}/${g.food} хорошо${gn >= g.food ? " ✓" : ""}</span></div>
@@ -293,7 +297,7 @@ function heatmap() {
 }
 
 function regimeStats(p) {
-  const n = (p.nights || []).slice(-14);
+  const n = (p.nights || []).filter((x) => !x.nap).slice(-14);
   if (n.length < 2) return null;
   const beds = n.map((x) => (x.bed < 720 ? x.bed + 1440 : x.bed)); // после полуночи = поздний отбой
   const wakes = n.map((x) => x.wake);
@@ -505,7 +509,10 @@ async function rateMeal(kind, rating) {
 // ---------- редактор дня: сон и еда за любой день (последние 8 недель) ----------
 let editDay = null, dq = 0;
 const todayStr = () => todayOf(data.me).day;
-const sleepFor = (day) => [...(data.me.nights || [])].reverse().find((n) => n.day === day);
+const sleepFor = (day) => [...(data.me.nights || [])].reverse().find((n) => n.day === day && !n.nap);
+const napsFor = (p, day) => (p.nights || []).filter((n) => n.day === day && n.nap);
+const NAP_CHIPS = [20, 30, 45, 60, 90, 120];
+let napMin = 60;
 const dayLabel = (day) => {
   if (day === todayStr()) return "Сегодня";
   const y = new Date(Date.parse(todayStr()) - 86400e3).toISOString().slice(0, 10);
@@ -542,6 +549,15 @@ function renderDay(first) {
     <div class="dstars">${[1, 2, 3, 4, 5].map((n) => `<button class="${n <= dq ? "on" : ""}" onclick="dq=${n === dq ? 0 : n};select();renderDay()">⭐</button>`).join("")}<span class="muted">${dq ? "" : "оценка сна"}</span></div>
     <button class="btn" id="z-save" onclick="saveDaySleep()">${s ? "Сохранить сон" : "Добавить сон"}</button>
 
+    <div class="label" style="margin-top:22px">💤 Дневной сон${napsFor(data.me, day).length ? ` · ${hm(napsFor(data.me, day).reduce((a, n) => a + n.dur, 0))}` : ""}</div>
+    ${napsFor(data.me, day).map((n) => `<div class="ro"><span>${fmtClock(n.bed)}–${fmtClock(n.wake)} · <b>${hm(n.dur)}</b></span>
+      <button class="link danger" onclick="delNap(${n.id})">удалить</button></div>`).join("")}
+    <div class="napadd">
+      <label class="muted">Лёг(ла) в<input type="time" id="n-start" value="${isToday ? "" : "14:00"}" placeholder="только что"></label>
+      ${napChips()}
+      <button class="btn ghost" id="n-save" onclick="saveNap(true)">＋ Добавить дневной сон</button>
+    </div>
+
     <div class="label" style="margin-top:22px">🍽 Еда</div>
     ${MEALS.map((k) => {
       const cur = f[k]?.rating;
@@ -565,6 +581,36 @@ async function saveDaySleep() {
 }
 function delSleep(id) {
   tg.showConfirm("Удалить сон за этот день?", (ok) => ok && call("delete_sleep", { id }, "Удалено"));
+}
+function delNap(id) {
+  tg.showConfirm("Удалить этот дневной сон?", (ok) => ok && call("delete_sleep", { id }, "Удалено"));
+}
+
+// дневной сон
+function napChips() {
+  return `<div class="chips nap">${NAP_CHIPS.map((m) =>
+    `<button class="chip ${m === napMin ? "on" : ""}" onclick="napMin=${m};select();this.parentNode.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===this))">${m < 60 ? m + "м" : (m / 60).toString().replace(".", ",") + "ч"}</button>`).join("")}</div>`;
+}
+function openNap() {
+  sheet = "nap"; napMin = 60;
+  openSheet(`
+    <h3>💤 Дневной сон</h3>
+    <div class="muted" style="margin:-8px 0 14px;font-size:14px">Сколько поспал(а)? Сложится с ночным сном.</div>
+    ${napChips()}
+    <label class="muted" style="font-size:13px">Во сколько лёг(ла) — можно не указывать<input class="field" type="time" id="n-start"></label>
+    <div class="gap"></div>
+    <button class="btn" id="n-save" onclick="saveNap(false)">Добавить</button>`);
+}
+async function saveNap(inDay) {
+  if (sending) return;
+  const start = $("#n-start")?.value || null;
+  const day = inDay ? editDay : todayStr();
+  if (!start && day !== todayStr()) { toast("Укажи, во сколько лёг(ла)"); return; }
+  sending = true; $("#n-save").disabled = true;
+  const ok = await call("add_nap", { day, minutes: napMin, start }, `💤 +${hm(napMin)} дневного сна`);
+  sending = false;
+  if (ok && !inDay) closeSheet();
+  else if ($("#n-save")) $("#n-save").disabled = false;
 }
 async function dayMeal(kind, rating) {
   if (sending) return;
