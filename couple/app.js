@@ -5,11 +5,18 @@ try { tg.setHeaderColor("secondary_bg_color"); tg.setBackgroundColor("secondary_
 try { tg.disableVerticalSwipes(); } catch (e) {}
 
 const KINDS = {
-  breakfast: { e: "🍳", t: "Завтрак", c: "#f59e0b" },
-  lunch:     { e: "🥗", t: "Обед",    c: "#10b981" },
-  dinner:    { e: "🍝", t: "Ужин",    c: "#6366f1" },
-  snack:     { e: "🍎", t: "Перекус", c: "#ec4899" },
+  breakfast: { e: "🍳", t: "Завтрак" },
+  lunch:     { e: "🥗", t: "Обед" },
+  dinner:    { e: "🍝", t: "Ужин" },
 };
+const MEALS = Object.keys(KINDS);
+const RATES = {
+  great: { e: "😋", t: "отлично", c: "#22c55e" },
+  good:  { e: "🙂", t: "хорошо",  c: "#84cc16" },
+  bad:   { e: "😕", t: "плохо",   c: "#f97316" },
+  skip:  { e: "🚫", t: "не ел(а)", c: "#9ca3af" },
+};
+const RATE_ORDER = ["great", "good", "bad", "skip"];
 const COL = ["#6366f1", "#f43f5e"];
 const WD = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
 const MON = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
@@ -26,7 +33,9 @@ const hShort = (m) => (m ? (m / 60).toFixed(1).replace(".", ",") + "ч" : "—")
 const fmtDay = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 const dow = (d) => DOW[new Date(d + "T12:00:00Z").getUTCDay()];
 const clock = (iso) => new Date(iso).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
-const todayOf = (p) => p.days[p.days.length - 1] || { kcal: 0, meals: 0, sleep_min: 0, quality: null };
+const todayOf = (p) => p.days[p.days.length - 1] || { sleep_min: 0, quality: null, food: {} };
+const foodOf = (d) => d?.food || {};
+const fline = (f) => MEALS.map((k) => (f[k] ? RATES[f[k].rating].e : "▫️")).join("");
 const tap = () => tg.HapticFeedback?.impactOccurred("light");
 const select = () => tg.HapticFeedback?.selectionChanged();
 const success = () => tg.HapticFeedback?.notificationOccurred("success");
@@ -89,31 +98,36 @@ function personCard(p, color) {
   return `<div class="person" style="--c:${color}">
     <div class="name">${esc(p.name)} ${p.open ? '<span class="badge">🌙 спит</span>' : ""}</div>
     <div class="stat"><span>Сон</span><b>${hm(d.sleep_min)}</b></div>
-    <div class="stat"><span>Еда</span><b>${d.kcal} ккал</b></div>
+    <div class="stat"><span>Еда</span><b class="fline">${fline(foodOf(d))}</b></div>
   </div>`;
 }
 
-function mealRows(p, editable) {
-  if (!p.meals.length) return `<div class="empty">Пока ничего не записано</div>`;
-  return p.meals.map((m) => {
-    const k = KINDS[m.kind];
-    return `<div class="meal">
-      <div class="ic" style="background:${k.c}22">${k.e}</div>
-      <div class="t"><div>${k.t}</div><div>${m.hm}${m.note ? " · " + esc(m.note) : ""}</div></div>
-      <div class="k">${m.kcal}</div>
-      ${editable ? `<button class="x" onclick="delMeal(${m.id})" aria-label="Удалить">×</button>` : ""}
+// оценка приёмов пищи: свои — с кнопками, чужие — только просмотр
+function mealRate(f) {
+  return MEALS.map((k) => {
+    const cur = f[k]?.rating;
+    return `<div class="mrow">
+      <div class="mk">${KINDS[k].e} ${KINDS[k].t}<span>${cur ? RATES[cur].t : "не оценён"}</span></div>
+      <div class="rates">${RATE_ORDER.map((r) => {
+        const R = RATES[r], on = cur === r;
+        return `<button class="rate ${on ? "on" : ""}" style="--c:${R.c};--cb:${R.c}22" onclick="rateMeal('${k}','${r}')"><b>${R.e}</b>${R.t}</button>`;
+      }).join("")}</div>
     </div>`;
   }).join("");
 }
-
-function kcalBar(p) {
-  const total = p.meals.reduce((a, m) => a + m.kcal, 0);
-  if (!total) return "";
-  const by = {};
-  p.meals.forEach((m) => (by[m.kind] = (by[m.kind] || 0) + m.kcal));
-  const parts = Object.keys(KINDS).filter((k) => by[k]);
-  return `<div class="kbar">${parts.map((k) => `<i style="width:${(by[k] / total) * 100}%;background:${KINDS[k].c}"></i>`).join("")}</div>
-    <div class="klegend">${parts.map((k) => `<span><i class="dot" style="background:${KINDS[k].c}"></i>${KINDS[k].t} ${by[k]}</span>`).join("")}</div>`;
+function mealView(f) {
+  return MEALS.map((k) => {
+    const r = f[k]?.rating, R = r && RATES[r];
+    return `<div class="ro"><span>${KINDS[k].e} ${KINDS[k].t}</span>${R
+      ? `<span class="pill" style="background:${R.c}22">${R.e} ${R.t}</span>`
+      : `<span class="muted">—</span>`}</div>`;
+  }).join("");
+}
+function foodSummary(f) {
+  const n = MEALS.filter((k) => f[k]).length;
+  if (!n) return "Ещё ничего не оценено";
+  const good = MEALS.filter((k) => ["great", "good"].includes(f[k]?.rating)).length;
+  return n === 3 ? `Все приёмы оценены · хороших ${good} из 3` : `Оценено ${n} из 3`;
 }
 
 function stars(id, q) {
@@ -145,12 +159,9 @@ function viewToday() {
     <div class="gap"></div>${sleepBtn}
   </div>
   <div class="card fade">
-    <div class="label">Еда сегодня <button class="link" onclick="undo()">Отменить последнее</button></div>
-    <div class="num">${d.kcal}<small>ккал</small></div>
-    ${kcalBar(me)}
-    ${mealRows(me, true)}
-    <div class="gap"></div>
-    <button class="btn" onclick="openMeal()">＋ Добавить еду</button>
+    <div class="label">Еда сегодня</div>
+    <div class="sub" style="margin:-2px 0 10px">${foodSummary(foodOf(d))}</div>
+    ${mealRate(foodOf(d))}
   </div>`;
 }
 
@@ -197,20 +208,36 @@ function tilesFor(p) {
       <div class="tile"><b>${best ? hShort(best.sleep_min) : "—"}</b><span>${best ? "лучшая · " + dow(best.day) : "лучшая ночь"}</span></div>
     </div>`;
   }
-  const eat = w.filter((d) => d.meals > 0);
-  const top = eat.length ? eat.reduce((a, d) => (d.kcal > a.kcal ? d : a)) : null;
+  const rated = w.flatMap((d) => MEALS.map((k) => foodOf(d)[k]?.rating).filter(Boolean));
+  const c = (r) => rated.filter((x) => x === r).length;
+  const eaten = rated.filter((r) => r !== "skip");
+  const goodPct = eaten.length ? Math.round(((c("great") + c("good")) / eaten.length) * 100) + "%" : "—";
   return `<div class="tiles">
-    <div class="tile"><b>${eat.length ? Math.round(avg(eat.map((d) => d.kcal))) : "—"}</b><span>ккал в день</span></div>
-    <div class="tile"><b>${top ? top.kcal : "—"}</b><span>${top ? "максимум · " + dow(top.day) : "максимум"}</span></div>
-    <div class="tile"><b>${eat.length}/7</b><span>дней с записями</span></div>
+    <div class="tile"><b>😋 ${c("great")}</b><span>отлично</span></div>
+    <div class="tile"><b>${goodPct}</b><span>хорошей еды</span></div>
+    <div class="tile"><b>🚫 ${c("skip")}</b><span>пропусков</span></div>
   </div>`;
+}
+
+function heatmap() {
+  const S = [data.me, data.partner].filter(Boolean);
+  const n = data.me.days.length;
+  const cells = (s) => MEALS.map((k) => `<div class="e">${KINDS[k].e}</div>` + s.days.map((d) => {
+    const r = foodOf(d)[k]?.rating;
+    return `<div class="c" style="${r ? `background:${RATES[r].c}` : ""}" title="${r ? RATES[r].t : ""}"></div>`;
+  }).join("")).join("");
+  const axis = `<div></div>` + data.me.days.map((d, i) =>
+    `<div class="d">${i === n - 1 ? "сег" : (n - 1 - i) % 3 === 0 ? d.day.slice(8, 10) : ""}</div>`).join("");
+  return S.map((s, i) => `<div class="heat-name"><i class="dot" style="background:${COL[i]}"></i>${esc(s.name)}</div>
+    <div class="heat">${cells(s)}${axis}</div>`).join("") +
+    `<div class="hlegend">${RATE_ORDER.map((r) => `<span><i class="sq" style="background:${RATES[r].c}"></i>${RATES[r].t}</span>`).join("")}</div>`;
 }
 
 function viewWeek() {
   const S = [data.me, data.partner].filter(Boolean);
-  const get = statMode === "sleep" ? (d) => (d.sleep_min ? d.sleep_min / 60 : null) : (d) => (d.meals ? d.kcal : null);
-  const fmt = statMode === "sleep" ? (v) => v.toFixed(1).replace(".", ",") + " ч" : (v) => Math.round(v) + " ккал";
-  const cell = (d) => (statMode === "sleep" ? hm(d?.sleep_min) : d?.meals ? d.kcal : "—");
+  const get = (d) => (d.sleep_min ? d.sleep_min / 60 : null);
+  const fmt = (v) => v.toFixed(1).replace(".", ",") + " ч";
+  const cell = (d) => (statMode === "sleep" ? hm(d?.sleep_min) : fline(foodOf(d)));
   const rows = data.me.days.slice(-7).map((d, i) => {
     const idx = data.me.days.length - 7 + i;
     return `<div class="row"><span>${dow(d.day)} ${fmtDay(d.day)}</span>${S.map((s, si) =>
@@ -222,7 +249,7 @@ function viewWeek() {
     <button class="${statMode === "food" ? "on" : ""}" onclick="setMode('food')">🍽 Еда</button>
   </div>
   <div class="card fade"><div class="label">Твои 7 дней</div>${tilesFor(data.me)}</div>
-  <div class="card fade"><div class="label">${statMode === "sleep" ? "Сон" : "Калории"} за 14 дней</div>${bars(get, fmt)}${legend()}</div>
+  <div class="card fade"><div class="label">${statMode === "sleep" ? "Сон за 14 дней" : "Еда за 14 дней"}</div>${statMode === "sleep" ? bars(get, fmt) + legend() : heatmap()}</div>
   <div class="card fade days">
     <div class="row"><span>День</span>${S.map((s) => `<span>${esc(s.name)}</span>`).join("")}</div>
     ${rows}
@@ -240,10 +267,8 @@ function viewPair() {
   return `
   <div class="card fade">
     <div class="label">Сегодня</div>
-    <div class="num">${d.kcal}<small>ккал</small></div>
-    <div class="sub">${status}</div>
-    ${kcalBar(p)}
-    ${mealRows(p, false)}
+    <div class="sub" style="margin:-2px 0 6px">${status}</div>
+    ${mealView(foodOf(d))}
   </div>
   <div class="card fade">
     <div class="label">Отправить</div>
@@ -295,34 +320,14 @@ function closeSheet() {
 }
 tg.BackButton.onClick(closeSheet);
 
-function openMeal() {
-  sheet = "meal";
-  meal = { kind: guessKind(), kcal: "", note: "" };
-  renderMeal();
-}
-function renderMeal() {
-  openSheet(`
-    <h3>Что ели?</h3>
-    <div class="kinds">${Object.entries(KINDS).map(([k, v]) =>
-      `<button class="kind ${meal.kind === k ? "on" : ""}" onclick="meal.kind='${k}';select();renderMeal()"><b>${v.e}</b>${v.t}</button>`).join("")}</div>
-    <div class="kcal"><input id="m-kcal" type="number" inputmode="numeric" placeholder="0" value="${esc(meal.kcal)}" oninput="meal.kcal=this.value;syncChips()"><span>ккал</span></div>
-    <div class="chips" id="chips">${[150, 300, 450, 600, 800].map((n) =>
-      `<button class="chip ${+meal.kcal === n ? "on" : ""}" onclick="pickKcal(${n})">${n}</button>`).join("")}</div>
-    <input class="field" id="m-note" placeholder="Название, например «гречка с курицей»" maxlength="100" value="${esc(meal.note)}" oninput="meal.note=this.value">
-    <div class="gap"></div>
-    <button class="btn" id="m-save" onclick="saveMeal()">Добавить</button>`);
-}
-function pickKcal(n) { meal.kcal = String(n); $("#m-kcal").value = n; syncChips(); select(); }
-function syncChips() {
-  document.querySelectorAll("#chips .chip").forEach((c) => c.classList.toggle("on", +c.textContent === +meal.kcal));
-}
-async function saveMeal() {
-  const kcal = parseInt(meal.kcal);
-  if (!(kcal >= 1 && kcal <= 5000)) { toast("Укажи калории от 1 до 5000"); $("#m-kcal").focus(); return; }
-  if (sending) return; sending = true; $("#m-save").disabled = true;
-  const ok = await call("meal", { kind: meal.kind, kcal, note: meal.note.trim() || null }, `${KINDS[meal.kind].e} Записано: ${kcal} ккал`);
+// оценка приёма пищи: повторное нажатие на ту же оценку снимает её
+async function rateMeal(kind, rating) {
+  if (sending) return;
+  const cur = foodOf(todayOf(data.me))[kind];
+  sending = true; tap();
+  if (cur && cur.rating === rating) await call("delete_meal", { id: cur.id }, "Оценка снята");
+  else await call("meal", { kind, rating }, `${KINDS[kind].e} ${KINDS[kind].t}: ${RATES[rating].e} ${RATES[rating].t}`);
   sending = false;
-  if (ok) closeSheet(); else if ($("#m-save")) $("#m-save").disabled = false;
 }
 
 function openSleep() {
