@@ -70,6 +70,7 @@ async function call(action, extra = {}, okMsg) {
       return false;
     }
     data = j; render();
+    if (sheet === "day" && editDay) { if (action === "delete_sleep") dq = 0; renderDay(); }
     if (okMsg) { success(); toast(okMsg); }
     return true;
   } catch (e) {
@@ -198,7 +199,7 @@ function viewToday() {
 
   return strip + streakChips(me) + `
   <div class="hero fade ${night ? "" : "day"}">
-    <div class="label">Сон <button class="link" onclick="openSleep()">вручную</button></div>
+    <div class="label">Сон <button class="link" onclick="openSleep()">✎ изменить</button></div>
     <div class="num">${hm(d.sleep_min)}</div>
     <div class="goal"><i style="width:${pct}%"></i></div>
     <div class="gl">цель ${hm(g.sleep)}${d.sleep_min ? ` · ${pct}%${pct >= 100 ? " ✓" : ""}` : ""}</div>
@@ -362,7 +363,7 @@ function month(p) {
     const d = days[i];
     if (!d) { cells += `<div class="mc none"></div>`; continue; }
     const c = color(d);
-    cells += `<div class="mc ${i === days.length - 1 ? "today" : ""}" style="${c ? `background:${c};color:#fff` : ""}">${+d.day.slice(8, 10)}</div>`;
+    cells += `<div class="mc ${i === days.length - 1 ? "today" : ""} ${p === data.me ? "tap" : ""}" style="${c ? `background:${c};color:#fff` : ""}" ${p === data.me ? `onclick="openDay('${d.day}')"` : ""}>${+d.day.slice(8, 10)}</div>`;
   }
   for (let i = todayDow + 1; i < 7; i++) cells += `<div class="mc none"></div>`;
   const leg = statMode === "sleep"
@@ -380,7 +381,7 @@ function viewWeek() {
   const cell = (d) => (sleep ? hm(d?.sleep_min) : fline(foodOf(d)));
   const rows = data.me.days.slice(-7).map((d, i) => {
     const idx = data.me.days.length - 7 + i;
-    return `<div class="row" style="grid-template-columns:repeat(${S.length + 1},1fr)"><span>${dow(d.day)} ${fmtDay(d.day)}</span>${S.map((s, si) =>
+    return `<div class="row tap" onclick="openDay('${d.day}')" style="grid-template-columns:repeat(${S.length + 1},1fr)"><span>${dow(d.day)} ${fmtDay(d.day)} <i class="pen">✎</i></span>${S.map((s, si) =>
       `<span style="color:${COL[si]}">${cell(s.days[idx])}</span>`).join("")}</div>`;
   }).reverse().join("");
   return `
@@ -393,7 +394,7 @@ function viewWeek() {
   <div class="card fade"><div class="label">14 дней</div>${sleep ? bars(get, fmt) + legend() : heatmap()}</div>
   ${sleep ? `<div class="card fade"><div class="label">Режим сна · 2 недели</div>${regime()}</div>` : ""}
   <div class="card fade"><div class="label">Дни недели</div>${weekdays(data.me)}</div>
-  <div class="card fade"><div class="label">Месяц</div>${month(data.me)}</div>
+  <div class="card fade"><div class="label">Месяц <span style="text-transform:none;letter-spacing:0;font-weight:500">нажми на день, чтобы изменить</span></div>${month(data.me)}</div>
   <div class="card fade days">
     <div class="row" style="grid-template-columns:repeat(${S.length + 1},1fr)"><span>День</span>${S.map((s) => `<span>${S.length > 1 ? esc(s.name) : sleep ? "Сон" : "Еда"}</span>`).join("")}</div>
     ${rows}
@@ -501,21 +502,78 @@ async function rateMeal(kind, rating) {
   sending = false;
 }
 
-function openSleep() {
-  sheet = "sleep";
-  openSheet(`
-    <h3>Сон вручную</h3>
-    <div class="times">
-      <label>Лёг(ла)<input type="time" id="z-bed" value="23:30"></label>
-      <label>Встал(а)<input type="time" id="z-wake" value="07:30"></label>
-    </div>
-    <button class="btn" id="z-save" onclick="saveSleep()">Сохранить</button>`);
+// ---------- редактор дня: сон и еда за любой день (последние 8 недель) ----------
+let editDay = null, dq = 0;
+const todayStr = () => todayOf(data.me).day;
+const sleepFor = (day) => [...(data.me.nights || [])].reverse().find((n) => n.day === day);
+const dayLabel = (day) => {
+  if (day === todayStr()) return "Сегодня";
+  const y = new Date(Date.parse(todayStr()) - 86400e3).toISOString().slice(0, 10);
+  if (day === y) return "Вчера";
+  const dt = new Date(day + "T12:00:00Z");
+  return `${WD[dt.getUTCDay()][0].toUpperCase() + WD[dt.getUTCDay()].slice(1)}, ${dt.getUTCDate()} ${MON[dt.getUTCMonth()]}`;
+};
+function shiftDay(day, n) { return new Date(Date.parse(day + "T12:00:00Z") + n * 86400e3).toISOString().slice(0, 10); }
+
+function openSleep() { openDay(todayStr()); }
+function openDay(day) {
+  editDay = day; sheet = "day";
+  const s = sleepFor(day); dq = s?.quality || 0;
+  renderDay(true);
 }
-async function saveSleep() {
+function renderDay(first) {
+  const day = editDay, s = sleepFor(day);
+  const d = data.me.days.find((x) => x.day === day) || { food: {} };
+  const f = d.food || {};
+  const minDay = data.me.days[0]?.day, isToday = day === todayStr();
+  const html = `
+    <div class="dayhead">
+      <button class="navb" onclick="goDay(-1)" ${day <= minDay ? "disabled" : ""}>‹</button>
+      <div><h3 style="margin:0">${dayLabel(day)}</h3><div class="muted" style="font-size:12px">${fmtDay(day)}</div></div>
+      <button class="navb" onclick="goDay(1)" ${isToday ? "disabled" : ""}>›</button>
+    </div>
+
+    <div class="label" style="margin-top:16px">😴 Сон${s ? ` · ${hm(((s.wake - s.bed) + 1440) % 1440)}` : ""}
+      ${s ? `<button class="link danger" onclick="delSleep(${s.id})">удалить</button>` : ""}</div>
+    <div class="times">
+      <label>Лёг(ла)<input type="time" id="z-bed" value="${s ? fmtClock(s.bed) : "23:30"}"></label>
+      <label>Встал(а)<input type="time" id="z-wake" value="${s ? fmtClock(s.wake) : "07:30"}"></label>
+    </div>
+    <div class="dstars">${[1, 2, 3, 4, 5].map((n) => `<button class="${n <= dq ? "on" : ""}" onclick="dq=${n === dq ? 0 : n};select();renderDay()">⭐</button>`).join("")}<span class="muted">${dq ? "" : "оценка сна"}</span></div>
+    <button class="btn" id="z-save" onclick="saveDaySleep()">${s ? "Сохранить сон" : "Добавить сон"}</button>
+
+    <div class="label" style="margin-top:22px">🍽 Еда</div>
+    ${MEALS.map((k) => {
+      const cur = f[k]?.rating;
+      return `<div class="mrow"><div class="mi">${KINDS[k].e}</div><div class="mk">${KINDS[k].t}<span>${cur ? RATES[cur].t : "не оценён"}</span></div>
+        <div class="rates">${RATE_ORDER.map((r) => `<button class="rate" style="${cur === r ? `background:${RATES[r].c}33;box-shadow:inset 0 0 0 2px ${RATES[r].c}` : ""}" onclick="dayMeal('${k}','${r}')">${RATES[r].e}</button>`).join("")}</div></div>`;
+    }).join("")}`;
+  if (first) openSheet(html);
+  else $("#sheet").innerHTML = `<div class="grab"></div>${html}`;
+}
+function goDay(n) {
+  const nd = shiftDay(editDay, n);
+  if (nd > todayStr() || nd < data.me.days[0]?.day) return;
+  select(); openDayKeep(nd);
+}
+function openDayKeep(day) { editDay = day; dq = sleepFor(day)?.quality || 0; renderDay(); }
+async function saveDaySleep() {
   if (sending) return; sending = true; $("#z-save").disabled = true;
-  const ok = await call("sleep", { bed: $("#z-bed").value, wake: $("#z-wake").value }, "😴 Сон записан");
+  const ok = await call("day_sleep", { day: editDay, bed: $("#z-bed").value, wake: $("#z-wake").value, quality: dq || null }, "😴 Сон сохранён");
   sending = false;
-  if (ok) closeSheet(); else if ($("#z-save")) $("#z-save").disabled = false;
+  if (!ok && $("#z-save")) $("#z-save").disabled = false;
+}
+function delSleep(id) {
+  tg.showConfirm("Удалить сон за этот день?", (ok) => ok && call("delete_sleep", { id }, "Удалено"));
+}
+async function dayMeal(kind, rating) {
+  if (sending) return;
+  const d = data.me.days.find((x) => x.day === editDay);
+  const cur = d?.food?.[kind]?.rating;
+  sending = true; tap();
+  await call("day_meal", { day: editDay, kind, rating: cur === rating ? null : rating },
+    cur === rating ? "Оценка снята" : `${KINDS[kind].e} ${RATES[rating].e} ${RATES[rating].t}`);
+  sending = false;
 }
 
 // ---------- actions ----------
