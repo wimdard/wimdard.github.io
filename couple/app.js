@@ -81,6 +81,7 @@ async function call(action, extra = {}, okMsg) {
 // ---------- render ----------
 function render() {
   $("#msg").classList.add("hidden"); $("#app").classList.remove("hidden"); $("#tabs").classList.remove("hidden");
+  if (tab === "pair" && data.me.solo) tab = "today";
   const now = new Date();
   $("#date").textContent = `${WD[now.getDay()]}, ${now.getDate()} ${MON[now.getMonth()]}`;
   $("#title").textContent = {
@@ -89,6 +90,8 @@ function render() {
     pair: data.partner ? data.partner.name : "Пара",
     settings: "Настройки",
   }[tab];
+  // в соло-режиме вкладка «Пара» скрыта
+  $("#tabbtn-pair").classList.toggle("hidden", !!data.me.solo);
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   $("#view").innerHTML = { today: viewToday, week: viewWeek, pair: viewPair, settings: viewSettings }[tab]();
 }
@@ -138,10 +141,46 @@ function stars(id, q) {
     `<button class="${n <= q ? "on" : ""}" onclick="rate(${id},${n})">⭐</button>`).join("")}</div>`;
 }
 
+// ---------- пара / соло ----------
+const partnerOk = () => !!(data.partner && !data.partner.solo && !data.me.solo);
+const people = () => (partnerOk() ? [data.me, data.partner] : [data.me]);
+
+// ---------- цели и серии ----------
+const G = () => data.me.goals || { sleep: 450, food: 3, report: true };
+const goodN = (f) => MEALS.filter((k) => ["great", "good"].includes(f?.[k]?.rating)).length;
+const sleepOk = (g) => (d) => d.sleep_min >= g.sleep;
+const foodOk = (g) => (d) => goodN(foodOf(d)) >= g.food;
+function streak(days, ok) {
+  let i = days.length - 1;
+  if (i >= 0 && !ok(days[i])) i--; // сегодня ещё может быть не заполнено
+  let n = 0;
+  while (i >= 0 && ok(days[i])) { n++; i--; }
+  return n;
+}
+function bestStreak(days, ok) { let b = 0, c = 0; for (const d of days) { c = ok(d) ? c + 1 : 0; b = Math.max(b, c); } return b; }
+const dni = (n) => (n % 10 === 1 && n % 100 !== 11 ? "день" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "дня" : "дней");
+const fmtClock = (m) => { m = ((Math.round(m) % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+const WDN = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+
+function streakChips(p) {
+  const g = p.goals || G();
+  const s = streak(p.days, sleepOk(g)), f = streak(p.days, foodOk(g));
+  const chips = [];
+  if (s >= 2) chips.push(`🔥 ${s} ${dni(s)} сон по цели`);
+  if (f >= 2) chips.push(`🔥 ${f} ${dni(f)} хорошая еда`);
+  return chips.length ? `<div class="chips-row fade">${chips.map((c) => `<span class="schip">${c}</span>`).join("")}</div>` : "";
+}
+
+// ---------- сегодня ----------
 function viewToday() {
-  const me = data.me, d = todayOf(me), p = data.partner;
-  const strip = `<div class="strip fade">${personCard(me, COL[0])}${p ? personCard(p, COL[1]) :
-    `<div class="person wait">💌<br>Ждём вторую<br>половинку</div>`}</div>`;
+  const me = data.me, d = todayOf(me), g = G(), p = data.partner;
+  let strip = "";
+  if (!me.solo) {
+    strip = `<div class="strip fade">${personCard(me, COL[0])}${
+      partnerOk() ? personCard(p, COL[1])
+      : p?.solo ? `<div class="person wait">🔒<br>${esc(p.name)}<br>в соло-режиме</div>`
+      : `<div class="person wait">💌<br>Ждём вторую<br>половинку</div>`}</div>`;
+  }
 
   let sleepSub, sleepBtn;
   if (me.open) {
@@ -154,24 +193,29 @@ function viewToday() {
     sleepBtn = `<button class="hbtn" onclick="act('bed')" aria-label="Иду спать">🌙</button>`;
   }
   const night = me.open || new Date().getHours() >= 19 || new Date().getHours() < 6;
+  const pct = Math.min(100, Math.round((d.sleep_min / g.sleep) * 100));
+  const f = foodOf(d), gn = goodN(f);
 
-  return strip + `
+  return strip + streakChips(me) + `
   <div class="hero fade ${night ? "" : "day"}">
     <div class="label">Сон <button class="link" onclick="openSleep()">вручную</button></div>
     <div class="num">${hm(d.sleep_min)}</div>
+    <div class="goal"><i style="width:${pct}%"></i></div>
+    <div class="gl">цель ${hm(g.sleep)}${d.sleep_min ? ` · ${pct}%${pct >= 100 ? " ✓" : ""}` : ""}</div>
     ${sleepSub}
     <div style="height:56px"></div>${sleepBtn}
   </div>
   <div class="card fade">
-    <div class="label">Еда <span style="text-transform:none;letter-spacing:0;font-weight:500">${foodSummary(foodOf(d))}</span></div>
-    ${mealRate(foodOf(d))}
+    <div class="label">Еда <span class="goalpill ${gn >= g.food ? "ok" : ""}">${gn}/${g.food} хорошо${gn >= g.food ? " ✓" : ""}</span></div>
+    ${mealRate(f)}
   </div>`;
 }
 
+// ---------- статистика ----------
 function bars(get, fmt) {
-  const S = [data.me, data.partner].filter(Boolean);
-  const days = data.me.days, n = days.length;
-  const vals = S.map((s) => days.map((_, i) => (s.days[i] ? get(s.days[i]) : null)));
+  const S = people();
+  const off = data.me.days.length - 14, days = data.me.days.slice(-14), n = days.length;
+  const vals = S.map((s) => days.map((_, i) => (s.days[off + i] ? get(s.days[off + i]) : null)));
   const max = Math.max(1, ...vals.flat().filter((v) => v != null));
   const W = 340, H = 170, top = 20, bot = 22, gw = W / n;
   const bw = Math.min(10, (gw - 5) / S.length);
@@ -196,8 +240,8 @@ function bars(get, fmt) {
 }
 
 function legend() {
-  return `<div class="legend">${[data.me, data.partner].filter(Boolean)
-    .map((s, i) => `<span><i class="dot" style="background:${COL[i]}"></i>${esc(s.name)}</span>`).join("")}</div>`;
+  const S = people();
+  return S.length < 2 ? "" : `<div class="legend">${S.map((s, i) => `<span><i class="dot" style="background:${COL[i]}"></i>${esc(s.name)}</span>`).join("")}</div>`;
 }
 
 function tilesFor(p) {
@@ -222,52 +266,159 @@ function tilesFor(p) {
   </div>`;
 }
 
+function seriesCard(p) {
+  const g = p.goals || G(), ok = statMode === "sleep" ? sleepOk(g) : foodOk(g);
+  const cur = streak(p.days, ok), best = bestStreak(p.days, ok);
+  const met = p.days.slice(-30).filter(ok).length;
+  const goalTxt = statMode === "sleep" ? `сон от ${hm(g.sleep)}` : `${g.food} из 3 приёмов хорошо`;
+  return `<div class="tiles">
+    <div class="tile"><b>🔥 ${cur}</b><span>серия сейчас</span></div>
+    <div class="tile"><b>🏆 ${best}</b><span>рекорд</span></div>
+    <div class="tile"><b>${met}/30</b><span>дней по цели</span></div>
+  </div><div class="sub" style="font-size:12px;margin-top:8px">Цель: ${goalTxt} · меняется в настройках</div>`;
+}
+
 function heatmap() {
-  const S = [data.me, data.partner].filter(Boolean);
-  const n = data.me.days.length;
-  const cells = (s) => MEALS.map((k) => `<div class="e">${KINDS[k].e}</div>` + s.days.map((d) => {
+  const S = people(), days = data.me.days.slice(-14), n = days.length;
+  const cells = (s) => MEALS.map((k) => `<div class="e">${KINDS[k].e}</div>` + s.days.slice(-14).map((d) => {
     const r = foodOf(d)[k]?.rating;
-    return `<div class="c" style="${r ? `background:${RATES[r].c}` : ""}" title="${r ? RATES[r].t : ""}"></div>`;
+    return `<div class="c" style="${r ? `background:${RATES[r].c}` : ""}"></div>`;
   }).join("")).join("");
-  const axis = `<div></div>` + data.me.days.map((d, i) =>
+  const axis = `<div></div>` + days.map((d, i) =>
     `<div class="d">${i === n - 1 ? "сег" : (n - 1 - i) % 3 === 0 ? d.day.slice(8, 10) : ""}</div>`).join("");
-  return S.map((s, i) => `<div class="heat-name"><i class="dot" style="background:${COL[i]}"></i>${esc(s.name)}</div>
+  return S.map((s, i) => `${S.length > 1 ? `<div class="heat-name"><i class="dot" style="background:${COL[i]}"></i>${esc(s.name)}</div>` : ""}
     <div class="heat">${cells(s)}${axis}</div>`).join("") +
     `<div class="hlegend">${RATE_ORDER.map((r) => `<span><i class="sq" style="background:${RATES[r].c}"></i>${RATES[r].t}</span>`).join("")}</div>`;
 }
 
+function regimeStats(p) {
+  const n = (p.nights || []).slice(-14);
+  if (n.length < 2) return null;
+  const beds = n.map((x) => (x.bed < 720 ? x.bed + 1440 : x.bed)); // после полуночи = поздний отбой
+  const wakes = n.map((x) => x.wake);
+  const sd = (a) => { const m = avg(a); return Math.sqrt(avg(a.map((v) => (v - m) ** 2))); };
+  return { bed: avg(beds), wake: avg(wakes), spread: Math.round((sd(beds) + sd(wakes)) / 2), n };
+}
+function regime() {
+  const S = people(), rs = S.map(regimeStats);
+  if (!rs[0]) return `<div class="empty">Появится после 2 ночей с кнопкой 🌙 / ☀️</div>`;
+  const X = (m) => { let v = m - 1200; if (v < 0) v += 1440; return (Math.max(0, Math.min(960, v)) / 960) * 100; }; // шкала 20:00 → 12:00
+  let html = S.map((s, i) => {
+    const r = rs[i];
+    if (!r) return "";
+    const rows = r.n.slice(-7).map((x) => {
+      const a = X(x.bed), b = X(x.wake);
+      return `<div class="tl"><span>${dow(x.day)}</span><div class="tr"><i style="left:${a}%;width:${Math.max(2, b - a)}%;background:${COL[i]}"></i></div></div>`;
+    }).join("");
+    return `${S.length > 1 ? `<div class="heat-name"><i class="dot" style="background:${COL[i]}"></i>${esc(s.name)}</div>` : ""}
+      <div class="tiles">
+        <div class="tile"><b>${fmtClock(r.bed)}</b><span>отбой</span></div>
+        <div class="tile"><b>${fmtClock(r.wake)}</b><span>подъём</span></div>
+        <div class="tile"><b>±${r.spread}м</b><span>${r.spread <= 30 ? "стабильно 👍" : r.spread <= 60 ? "небольшой разброс" : "сильно скачет"}</span></div>
+      </div>
+      <div class="tlwrap">${rows}<div class="tl"><span></span><div class="tr ax"><b style="left:0">20</b><b style="left:25%">00</b><b style="left:50%">04</b><b style="left:75%">08</b><b style="left:100%">12</b></div></div></div>`;
+  }).join("");
+  if (rs[0] && rs[1]) {
+    const diff = Math.round(Math.abs(rs[0].bed - rs[1].bed));
+    html += `<div class="sub" style="font-size:13px;margin-top:10px">💞 Ложитесь с разницей примерно ${diff < 60 ? diff + " мин" : hm(diff)}</div>`;
+  }
+  return html;
+}
+
+function weekdays(p) {
+  const g = p.goals || G(), sleep = statMode === "sleep";
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  const by = order.map((w) => p.days.filter((d) => new Date(d.day + "T12:00:00Z").getUTCDay() === w));
+  const val = sleep
+    ? by.map((ds) => { const s = ds.filter((d) => d.sleep_min > 0); return s.length ? avg(s.map((d) => d.sleep_min)) : null; })
+    : by.map((ds) => { const r = ds.filter((d) => MEALS.some((k) => foodOf(d)[k])); return r.length ? avg(r.map((d) => goodN(foodOf(d)))) : null; });
+  const present = val.filter((v) => v != null);
+  if (present.length < 3) return `<div class="empty">Появится, когда наберётся неделя записей</div>`;
+  const max = sleep ? Math.max(g.sleep, ...present) : 3;
+  const bi = val.indexOf(Math.max(...present)), wi = val.indexOf(Math.min(...present));
+  const label = (v) => (v == null ? "—" : sleep ? hShort(v) : v.toFixed(1).replace(".", ","));
+  return `<div class="wd">${val.map((v, i) => `<div class="wdc">
+      <div class="wdb"><i style="height:${v == null ? 0 : Math.max(6, (v / max) * 100)}%;background:${i === bi ? "#22c55e" : i === wi ? "#f97316" : "var(--me)"}"></i></div>
+      <b>${label(v)}</b><span>${WDN[i]}</span></div>`).join("")}</div>
+    <div class="sub" style="font-size:12px;margin-top:8px">${sleep ? "Больше всего спишь" : "Лучше всего ешь"} — ${WDN[bi]}, ${sleep ? "меньше всего" : "хуже всего"} — ${WDN[wi]}</div>`;
+}
+
+function month(p) {
+  const g = p.goals || G(), days = p.days, last = days[days.length - 1];
+  if (!last) return "";
+  const todayDow = (new Date(last.day + "T12:00:00Z").getUTCDay() + 6) % 7; // Пн = 0
+  const start = days.length - (28 + todayDow + 1);
+  const color = (d) => {
+    if (statMode === "sleep") {
+      if (!d.sleep_min) return "";
+      const m = d.sleep_min;
+      return m >= g.sleep ? "#22c55e" : m >= g.sleep - 60 ? "#84cc16" : m >= g.sleep - 120 ? "#f59e0b" : "#f97316";
+    }
+    const f = foodOf(d);
+    return MEALS.some((k) => f[k]) ? ["#f97316", "#f59e0b", "#84cc16", "#22c55e"][goodN(f)] : "";
+  };
+  let cells = "";
+  for (let i = start; i < days.length; i++) {
+    const d = days[i];
+    if (!d) { cells += `<div class="mc none"></div>`; continue; }
+    const c = color(d);
+    cells += `<div class="mc ${i === days.length - 1 ? "today" : ""}" style="${c ? `background:${c};color:#fff` : ""}">${+d.day.slice(8, 10)}</div>`;
+  }
+  for (let i = todayDow + 1; i < 7; i++) cells += `<div class="mc none"></div>`;
+  const leg = statMode === "sleep"
+    ? [["#22c55e", "по цели"], ["#84cc16", "до −1ч"], ["#f59e0b", "до −2ч"], ["#f97316", "меньше"]]
+    : [["#22c55e", "3 хороших"], ["#84cc16", "2"], ["#f59e0b", "1"], ["#f97316", "0"]];
+  return `<div class="mhead">${WDN.map((x) => `<span>${x}</span>`).join("")}</div>
+    <div class="month">${cells}</div>
+    <div class="hlegend">${leg.map(([c, t]) => `<span><i class="sq" style="background:${c}"></i>${t}</span>`).join("")}</div>`;
+}
+
 function viewWeek() {
-  const S = [data.me, data.partner].filter(Boolean);
+  const S = people(), sleep = statMode === "sleep";
   const get = (d) => (d.sleep_min ? d.sleep_min / 60 : null);
   const fmt = (v) => v.toFixed(1).replace(".", ",") + " ч";
-  const cell = (d) => (statMode === "sleep" ? hm(d?.sleep_min) : fline(foodOf(d)));
+  const cell = (d) => (sleep ? hm(d?.sleep_min) : fline(foodOf(d)));
   const rows = data.me.days.slice(-7).map((d, i) => {
     const idx = data.me.days.length - 7 + i;
-    return `<div class="row"><span>${dow(d.day)} ${fmtDay(d.day)}</span>${S.map((s, si) =>
+    return `<div class="row" style="grid-template-columns:repeat(${S.length + 1},1fr)"><span>${dow(d.day)} ${fmtDay(d.day)}</span>${S.map((s, si) =>
       `<span style="color:${COL[si]}">${cell(s.days[idx])}</span>`).join("")}</div>`;
   }).reverse().join("");
   return `
   <div class="seg">
-    <button class="${statMode === "sleep" ? "on" : ""}" onclick="setMode('sleep')">😴 Сон</button>
-    <button class="${statMode === "food" ? "on" : ""}" onclick="setMode('food')">🍽 Еда</button>
+    <button class="${sleep ? "on" : ""}" onclick="setMode('sleep')">😴 Сон</button>
+    <button class="${!sleep ? "on" : ""}" onclick="setMode('food')">🍽 Еда</button>
   </div>
-  <div class="card fade"><div class="label">Твои 7 дней</div>${tilesFor(data.me)}</div>
-  <div class="card fade"><div class="label">${statMode === "sleep" ? "Сон за 14 дней" : "Еда за 14 дней"}</div>${statMode === "sleep" ? bars(get, fmt) + legend() : heatmap()}</div>
+  <div class="card fade"><div class="label">Последние 7 дней</div>${tilesFor(data.me)}</div>
+  <div class="card fade"><div class="label">Серии и цель</div>${seriesCard(data.me)}</div>
+  <div class="card fade"><div class="label">14 дней</div>${sleep ? bars(get, fmt) + legend() : heatmap()}</div>
+  ${sleep ? `<div class="card fade"><div class="label">Режим сна · 2 недели</div>${regime()}</div>` : ""}
+  <div class="card fade"><div class="label">Дни недели</div>${weekdays(data.me)}</div>
+  <div class="card fade"><div class="label">Месяц</div>${month(data.me)}</div>
   <div class="card fade days">
-    <div class="row"><span>День</span>${S.map((s) => `<span>${esc(s.name)}</span>`).join("")}</div>
+    <div class="row" style="grid-template-columns:repeat(${S.length + 1},1fr)"><span>День</span>${S.map((s) => `<span>${S.length > 1 ? esc(s.name) : sleep ? "Сон" : "Еда"}</span>`).join("")}</div>
     ${rows}
   </div>`;
 }
 
+// ---------- пара ----------
 function viewPair() {
   const p = data.partner;
+  if (data.me.solo) return `<div class="card fade center" style="padding:32px 20px">
+    <div style="font-size:44px">🔒</div>
+    <div style="font-weight:600;margin:8px 0 4px">Включён соло-режим</div>
+    <div class="muted">Вы не видите данные друг друга</div><div class="gap"></div>
+    <button class="btn ghost" onclick="setSolo(false)">Выключить соло-режим</button></div>`;
   if (!p) return `<div class="card fade center" style="padding:32px 20px">
     <div style="font-size:44px">💌</div>
     <div style="font-weight:600;margin:8px 0 4px">Вторая половинка ещё не подключилась</div>
     <div class="muted">Отправь ей ссылку на бота и код приглашения</div></div>`;
+  if (p.solo) return `<div class="card fade center" style="padding:32px 20px">
+    <div style="font-size:44px">🔒</div>
+    <div style="font-weight:600;margin:8px 0 4px">${esc(p.name)} сейчас в соло-режиме</div>
+    <div class="muted">Её данные скрыты, пока она не выключит режим</div></div>`;
   const d = todayOf(p);
   const status = p.open ? `🌙 Спит с ${clock(p.open.bed_at)}` : d.sleep_min ? `😴 Сон ${hm(d.sleep_min)}${d.quality ? " · ⭐ " + d.quality : ""}` : "Сон сегодня не записан";
-  return `
+  return streakChips(p) + `
   <div class="card fade">
     <div class="label">Сегодня</div>
     <div class="sub" style="margin:-2px 0 6px">${status}</div>
@@ -286,26 +437,43 @@ function viewPair() {
     <button class="${statMode === "sleep" ? "on" : ""}" onclick="setMode('sleep')">😴 Сон</button>
     <button class="${statMode === "food" ? "on" : ""}" onclick="setMode('food')">🍽 Еда</button>
   </div>
-  <div class="card fade"><div class="label">7 дней · ${esc(p.name)}</div>${tilesFor(p)}</div>`;
+  <div class="card fade"><div class="label">7 дней · ${esc(p.name)}</div>${tilesFor(p)}</div>
+  <div class="card fade"><div class="label">Месяц · ${esc(p.name)}</div>${month(p)}</div>`;
 }
 
+// ---------- настройки ----------
+let gFood = 3;
 function viewSettings() {
-  const m = data.me, t = m.times;
+  const m = data.me, t = m.times, g = G();
+  gFood = g.food;
   const rows = [["sleep", "🌅", "Записать сон"], ["lunch", "🥗", "Обед"], ["dinner", "🍝", "Ужин"], ["bed", "🌙", "Пора спать"]];
   const phoneTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const sw = (id, on) => `<label class="sw"><input type="checkbox" id="${id}" ${on ? "checked" : ""} onchange="select()"><i></i></label>`;
   return `
+  <div class="card fade">
+    <div class="label">Цели</div>
+    <div class="item"><span>😴 Сон</span><select class="time" id="s-gsleep">${[360, 390, 420, 450, 480, 510, 540, 570, 600]
+      .map((v) => `<option value="${v}" ${v === g.sleep ? "selected" : ""}>${hm(v)}</option>`).join("")}</select></div>
+    <div class="item"><span>🍽 Хороших приёмов в день</span><div class="seg mini">${[1, 2, 3].map((v) =>
+      `<button class="${v === g.food ? "on" : ""}" onclick="gFood=${v};select();this.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===this))">${v}</button>`).join("")}</div></div>
+    <div class="item"><span>🗓 Итоги недели в вс, 20:00</span>${sw("s-report", g.report !== false)}</div>
+  </div>
+  <div class="card fade">
+    <div class="label">Напоминания</div>
+    <div class="item"><span>Присылать в Telegram</span>${sw("s-rem", m.reminders)}</div>
+    ${rows.map(([k, e, l]) => `<div class="item"><span>${e} ${l}</span><input class="time" type="time" id="s-${k}" value="${t[k]}"></div>`).join("")}
+    <div class="sub" style="font-size:12px">Бот промолчит, если ты уже записал(а) еду или сон.</div>
+  </div>
+  <div class="card fade">
+    <div class="label">Пара</div>
+    <div class="item"><span>🔒 Соло-режим<small class="hint">Вы не видите данные друг друга, «сердечки» не отправляются</small></span>${sw("s-solo", m.solo)}</div>
+  </div>
   <div class="card fade">
     <div class="label">Профиль</div>
     <label class="muted" style="font-size:13px">Имя<input class="field" id="s-name" value="${esc(m.name)}" maxlength="30"></label>
     <div class="gap"></div>
     <label class="muted" style="font-size:13px">Часовой пояс<input class="field" id="s-tz" value="${esc(m.tz)}"></label>
     ${phoneTz && phoneTz !== m.tz ? `<button class="link" style="margin-top:8px" onclick="$('#s-tz').value='${esc(phoneTz)}'">📍 Как на телефоне: ${esc(phoneTz)}</button>` : ""}
-  </div>
-  <div class="card fade">
-    <div class="label">Напоминания</div>
-    <div class="item"><span>Присылать в Telegram</span><label class="sw"><input type="checkbox" id="s-rem" ${m.reminders ? "checked" : ""} onchange="select()"><i></i></label></div>
-    ${rows.map(([k, e, l]) => `<div class="item"><span>${e} ${l}</span><input class="time" type="time" id="s-${k}" value="${t[k]}"></div>`).join("")}
-    <div class="sub" style="font-size:12px">Бот промолчит, если ты уже записал(а) еду или сон.</div>
   </div>
   <button class="btn" id="s-save" onclick="saveSettings()">Сохранить</button>`;
 }
@@ -366,9 +534,12 @@ async function saveSettings() {
   await call("settings", {
     name: $("#s-name").value.trim(), tz: $("#s-tz").value.trim(), reminders: $("#s-rem").checked,
     times: { sleep: $("#s-sleep").value, lunch: $("#s-lunch").value, dinner: $("#s-dinner").value, bed: $("#s-bed").value },
+    goals: { sleep: +$("#s-gsleep").value, food: gFood, report: $("#s-report").checked },
+    solo: $("#s-solo").checked,
   }, "Сохранено ✅");
   if ($("#s-save")) $("#s-save").disabled = false;
 }
+function setSolo(on) { tap(); call("settings", { solo: on }, on ? "🔒 Соло-режим включён" : "💞 Снова вместе"); }
 
 // ---------- start ----------
 document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {

@@ -101,6 +101,45 @@ input{font:inherit;color:var(--text)}
 .hero .stars button.on{opacity:1}
 .hbtn{position:absolute;right:16px;bottom:16px;z-index:1;width:56px;height:56px;border-radius:50%;border:0;background:rgba(255,255,255,.22);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-size:26px;display:grid;place-items:center;transition:transform .12s}
 .hbtn:active{transform:scale(.9)}
+.hero .goal{height:6px;border-radius:99px;background:rgba(255,255,255,.22);margin:10px 0 4px;overflow:hidden;max-width:70%}
+.hero .goal i{display:block;height:100%;border-radius:99px;background:#fff;transition:width .6s cubic-bezier(.2,.8,.2,1)}
+.hero .gl{font-size:12px;color:rgba(255,255,255,.75);margin-bottom:6px}
+.goalpill{text-transform:none;letter-spacing:0;font-weight:600;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--hint)}
+.goalpill.ok{background:#22c55e22;color:#16a34a}
+
+/* серии */
+.chips-row{display:flex;gap:6px;flex-wrap:wrap;margin:-2px 0 12px}
+.schip{font-size:13px;font-weight:600;padding:7px 12px;border-radius:99px;background:linear-gradient(135deg,#f9731622,#ef444422);color:var(--text)}
+
+/* режим сна */
+.tlwrap{margin-top:12px}
+.tl{display:grid;grid-template-columns:24px 1fr;gap:8px;align-items:center;height:18px}
+.tl span{font-size:11px;color:var(--hint)}
+.tr{position:relative;height:8px;border-radius:99px;background:var(--soft)}
+.tr i{position:absolute;top:0;bottom:0;border-radius:99px}
+.tr.ax{background:none;height:14px}
+.tr.ax b{position:absolute;transform:translateX(-50%);font-size:10px;font-weight:500;color:var(--hint)}
+
+/* дни недели */
+.wd{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end}
+.wdc{text-align:center}
+.wdb{height:84px;display:flex;align-items:flex-end;justify-content:center;background:var(--soft);border-radius:10px;overflow:hidden}
+.wdb i{display:block;width:100%;border-radius:10px 10px 0 0;transition:height .5s}
+.wdc b{display:block;font-size:11px;margin-top:5px;font-variant-numeric:tabular-nums}
+.wdc span{font-size:11px;color:var(--hint)}
+
+/* месяц */
+.mhead,.month{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.mhead span{font-size:11px;color:var(--hint);text-align:center;margin-bottom:4px}
+.mc{aspect-ratio:1;border-radius:10px;background:var(--soft);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--hint);font-variant-numeric:tabular-nums}
+.mc.none{background:none}
+.mc.today{box-shadow:inset 0 0 0 2px var(--text)}
+
+/* настройки */
+.seg.mini{margin:0;padding:2px}
+.seg.mini button{padding:5px 12px;flex:none}
+select.time{appearance:none;-webkit-appearance:none;color:var(--text);font:inherit}
+.hint{display:block;font-size:12px;color:var(--hint);margin-top:2px;max-width:220px}
 .fline{display:flex;gap:4px;font-size:17px;letter-spacing:1px}
 .ro{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
 .ro:first-of-type{border-top:0}
@@ -198,7 +237,7 @@ body.sheet-open .sheet{transform:none}
 <nav class="tabs hidden" id="tabs">
   <button data-tab="today" class="on"><b>☀️</b>Сегодня</button>
   <button data-tab="week"><b>📈</b>Статистика</button>
-  <button data-tab="pair"><b>💞</b>Пара</button>
+  <button data-tab="pair" id="tabbtn-pair"><b>💞</b>Пара</button>
   <button data-tab="settings"><b>⚙️</b>Настройки</button>
 </nav>
 
@@ -206,6 +245,6 @@ body.sheet-open .sheet{transform:none}
 <div class="sheet" id="sheet"></div>
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=1796663721"></script>
+<script src="app.js?v=1796674650"></script>
 </body>
 </html>
