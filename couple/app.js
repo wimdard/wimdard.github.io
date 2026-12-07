@@ -102,16 +102,19 @@ function personCard(p, color) {
   </div>`;
 }
 
-// оценка приёмов пищи: свои — с кнопками, чужие — только просмотр
+// оценка приёмов пищи: пока не оценено — 4 круглые кнопки; после — одна плашка (нажми, чтобы изменить)
+let editing = null;
 function mealRate(f) {
   return MEALS.map((k) => {
-    const cur = f[k]?.rating;
+    const cur = f[k]?.rating, R = cur && RATES[cur];
+    const right = R && editing !== k
+      ? `<button class="chosen" style="--cb:${R.c}26" onclick="editing='${k}';select();render()"><b>${R.e}</b>${R.t}</button>`
+      : `<div class="rates">${RATE_ORDER.map((r) =>
+          `<button class="rate" style="${cur === r ? `background:${RATES[r].c}33;box-shadow:inset 0 0 0 2px ${RATES[r].c}` : ""}" onclick="rateMeal('${k}','${r}')" aria-label="${RATES[r].t}">${RATES[r].e}</button>`).join("")}</div>`;
     return `<div class="mrow">
-      <div class="mk">${KINDS[k].e} ${KINDS[k].t}<span>${cur ? RATES[cur].t : "не оценён"}</span></div>
-      <div class="rates">${RATE_ORDER.map((r) => {
-        const R = RATES[r], on = cur === r;
-        return `<button class="rate ${on ? "on" : ""}" style="--c:${R.c};--cb:${R.c}22" onclick="rateMeal('${k}','${r}')"><b>${R.e}</b>${R.t}</button>`;
-      }).join("")}</div>
+      <div class="mi">${KINDS[k].e}</div>
+      <div class="mk">${KINDS[k].t}${R && editing !== k ? "" : `<span>${editing === k ? "выбери новую оценку" : "как поел(а)?"}</span>`}</div>
+      ${right}
     </div>`;
   }).join("");
 }
@@ -142,25 +145,25 @@ function viewToday() {
 
   let sleepSub, sleepBtn;
   if (me.open) {
-    sleepSub = `<div class="sub">🌙 Спишь с ${clock(me.open.bed_at)}</div>`;
-    sleepBtn = `<button class="btn" onclick="act('wake')">☀️ Доброе утро</button>`;
+    sleepSub = `<div class="sub">Спишь с ${clock(me.open.bed_at)} · нажми, когда проснёшься</div>`;
+    sleepBtn = `<button class="hbtn" onclick="act('wake')" aria-label="Проснулся">☀️</button>`;
   } else {
     sleepSub = d.sleep_min && me.last
       ? (me.last.quality ? stars(me.last.id, me.last.quality) : `<div class="sub">Как спалось?</div>${stars(me.last.id, 0)}`)
-      : `<div class="sub">Сон за эту ночь ещё не записан</div>`;
-    sleepBtn = `<button class="btn ghost" onclick="act('bed')">🌙 Иду спать</button>`;
+      : `<div class="sub">Нажми луну, когда ляжешь</div>`;
+    sleepBtn = `<button class="hbtn" onclick="act('bed')" aria-label="Иду спать">🌙</button>`;
   }
+  const night = me.open || new Date().getHours() >= 19 || new Date().getHours() < 6;
 
   return strip + `
-  <div class="card fade">
-    <div class="label">Сон этой ночью <button class="link" onclick="openSleep()">Вручную</button></div>
+  <div class="hero fade ${night ? "" : "day"}">
+    <div class="label">Сон <button class="link" onclick="openSleep()">вручную</button></div>
     <div class="num">${hm(d.sleep_min)}</div>
     ${sleepSub}
-    <div class="gap"></div>${sleepBtn}
+    <div style="height:56px"></div>${sleepBtn}
   </div>
   <div class="card fade">
-    <div class="label">Еда сегодня</div>
-    <div class="sub" style="margin:-2px 0 10px">${foodSummary(foodOf(d))}</div>
+    <div class="label">Еда <span style="text-transform:none;letter-spacing:0;font-weight:500">${foodSummary(foodOf(d))}</span></div>
     ${mealRate(foodOf(d))}
   </div>`;
 }
@@ -273,10 +276,10 @@ function viewPair() {
   <div class="card fade">
     <div class="label">Отправить</div>
     <div class="nudges">
-      <button class="nudge" onclick="nudge('heart')"><b>💌</b>Думаю о тебе</button>
-      <button class="nudge" onclick="nudge('eat')"><b>🍽</b>Пора поесть</button>
-      <button class="nudge" onclick="nudge('water')"><b>💧</b>Попей воды</button>
-      <button class="nudge" onclick="nudge('sleep')"><b>🌙</b>Пора спать</button>
+      <button class="nudge" onclick="nudge('heart')"><b>💌</b>скучаю</button>
+      <button class="nudge" onclick="nudge('eat')"><b>🍽</b>поешь</button>
+      <button class="nudge" onclick="nudge('water')"><b>💧</b>вода</button>
+      <button class="nudge" onclick="nudge('sleep')"><b>🌙</b>спать</button>
     </div>
   </div>
   <div class="seg">
@@ -324,7 +327,7 @@ tg.BackButton.onClick(closeSheet);
 async function rateMeal(kind, rating) {
   if (sending) return;
   const cur = foodOf(todayOf(data.me))[kind];
-  sending = true; tap();
+  sending = true; tap(); editing = null;
   if (cur && cur.rating === rating) await call("delete_meal", { id: cur.id }, "Оценка снята");
   else await call("meal", { kind, rating }, `${KINDS[kind].e} ${KINDS[kind].t}: ${RATES[rating].e} ${RATES[rating].t}`);
   sending = false;
