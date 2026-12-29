@@ -348,6 +348,56 @@ body.sheet-open .sheet{transform:none}
 .sheet{box-shadow:var(--rim)}
 .toast{bottom:calc(140px + env(safe-area-inset-bottom));background:rgba(13,14,20,.94);box-shadow:var(--rim)}
 .field,.time{color:var(--text)}
+/* ---------- каркас телеметрии (спецификация v2) ---------- */
+body{background-image:radial-gradient(rgba(18,19,28,.95) 1.2px,transparent 1.4px);background-size:14px 14px;padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+body::before{content:"";position:fixed;inset:0;background:#050508;opacity:.7;z-index:-1}
+.tele{min-height:14vh;text-align:center;padding:0 0 12px}
+.tbar{display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:600;letter-spacing:.01em}
+.tclose{width:34px;height:34px;border-radius:50%;border:0;background:rgba(255,255,255,.06);box-shadow:var(--rim);font-size:20px;line-height:1;padding:0 0 2px}
+.tscore{margin:10px 0 4px;display:flex;justify-content:center}
+.tsub{display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:var(--hint);flex-wrap:wrap}
+.tsub .cdots{margin:0}
+.conf{font-weight:600;color:#7CF2B0}
+.conf.pre{color:#FFC46B}
+.mx.dash svg circle{opacity:.5}
+
+.carousel{min-height:30vh;gap:10px;padding:0 20px;margin:0 -14px 14px;scroll-padding:0 20px}
+.hero-card{flex:0 0 calc(100% - 40px);min-height:30vh;border-radius:28px;
+  background:radial-gradient(110% 80% at 50% 115%,var(--g2) 0%,var(--g1) 45%,#0D0E14 82%)}
+.hero-card .label,.bento .label,.status .label{text-transform:none;letter-spacing:.01em;font-size:14px;font-weight:600;color:rgba(255,255,255,.85)}
+
+.bento2{grid-template-columns:1fr 1fr;grid-auto-rows:auto;gap:12px;min-height:38vh}
+.bento{min-height:22vh;border-radius:22px}
+.status{border-radius:22px;padding:14px 16px;min-height:96px;display:flex;flex-direction:column;justify-content:space-between}
+.sval{float:right;font-weight:700}
+.viz.rip{width:96px;height:96px;margin:6px auto 0}
+.ripg{transform-origin:50px 50px;animation:breathe 4s ease-in-out infinite}
+@keyframes breathe{0%,100%{transform:scale(.96)}50%{transform:scale(1.03)}}
+.ebars{display:flex;gap:5px;align-items:flex-end;margin-top:8px}
+.ecol{display:flex;flex-direction:column;gap:3px}
+.ecol i{width:9px;height:4px;border-radius:2px;background:rgba(255,255,255,.1)}
+.ecol i.on{background:#8F84FF;box-shadow:0 0 6px #8F84FF99}
+.ecol.now i.on{background:#fff;box-shadow:0 0 8px #fff}
+.fsw{position:relative;width:58px;height:32px;margin:6px 0}
+.fsw input{opacity:0;position:absolute;width:0;height:0}
+.fsw i{position:absolute;inset:0;border-radius:99px;background:rgba(255,255,255,.1);box-shadow:var(--rim);transition:.2s}
+.fsw i::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#8C92A4;transition:.25s cubic-bezier(.2,.8,.2,1)}
+.fsw input:checked+i{background:#2B3FA8}
+.fsw input:checked+i::after{transform:translateX(26px);background:#fff;box-shadow:0 0 14px #9BA8FF}
+
+/* состояния: нет данных — серо, без «красного стыда»; просадка — тёплая рамка только у этой карточки */
+.glow.nodata{--g1:#0F1016;--g2:#2A2D38}
+.glow.low{box-shadow:inset 0 0 0 1px rgba(255,196,107,.55),0 0 18px rgba(255,196,107,.12)}
+
+/* док: стекло поверх нижнего края, ≈10% высоты */
+.dock{bottom:calc(14px + env(safe-area-inset-bottom));min-height:56px;align-items:center;max-width:calc(100% - 20px)}
+.dock .dsep{width:1px;height:22px;background:var(--line);margin:0 2px}
+.dock .ico{width:40px;height:40px;padding:0;font-size:17px;background:none}
+.dock .add{background:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,.05));box-shadow:var(--rim)}
+body.empty-day .dock .add{animation:soft 2.4s ease-in-out infinite}
+@keyframes soft{0%,100%{box-shadow:var(--rim)}50%{box-shadow:inset 0 0 0 1px rgba(255,255,255,.3),0 0 14px rgba(143,132,255,.35)}}
+.toast{bottom:calc(84px + env(safe-area-inset-bottom))}
+@media (prefers-reduced-motion:reduce){.ripg,body.empty-day .dock .add{animation:none}}
 </style>
 </head>
 <body>
@@ -359,9 +409,12 @@ body.sheet-open .sheet{transform:none}
 </main>
 
 <nav class="dock hidden" id="dock">
-  <button onclick="openSleep()">＋ Сон</button>
-  <button onclick="addWater(250)">＋ Вода</button>
-  <button onclick="openFood()">＋ Еда</button>
+  <button class="add" onclick="openSleep()">＋ Сон</button>
+  <button class="add" onclick="addWater(250)">＋ Вода</button>
+  <button class="add" onclick="openFood()">＋ Еда</button>
+  <span class="dsep"></span>
+  <button class="ico" onclick="goTab('week')" aria-label="Статистика">📈</button>
+  <button class="ico" id="dock-pair" onclick="goTab('pair')" aria-label="Пара">💞</button>
 </nav>
 
 <nav class="tabs hidden" id="tabs">
@@ -375,6 +428,6 @@ body.sheet-open .sheet{transform:none}
 <div class="sheet" id="sheet"></div>
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=1798583899"></script>
+<script src="app.js?v=1798586083"></script>
 </body>
 </html>

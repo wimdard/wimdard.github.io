@@ -96,6 +96,8 @@ function render() {
   $("#tabbtn-pair").classList.toggle("hidden", !!data.me.solo);
   $(".hdr").classList.toggle("hidden", tab === "today");
   $("#dock").classList.toggle("hidden", tab !== "today");
+  $("#tabs").classList.toggle("hidden", tab === "today");
+  $("#dock-pair").classList.toggle("hidden", !partnerOk());
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   $("#view").innerHTML = { today: viewToday, week: viewWeek, pair: viewPair, settings: viewSettings }[tab]();
 }
@@ -224,6 +226,8 @@ const GLYPH = {
   "-": ["000", "000", "000", "111", "000", "000", "000"],
   "—": ["000", "000", "000", "111", "000", "000", "000"],
   "+": ["00000", "00100", "00100", "11111", "00100", "00100", "00000"],
+  h: ["1000", "1000", "1000", "1110", "1001", "1001", "1001"],
+  L: ["1000", "1000", "1000", "1000", "1000", "1000", "1111"],
 };
 // число как SVG из точек; для экранных читалок — обычный текст в aria-label
 function matrix(str, h = 40, color = "#F5F7FA") {
@@ -247,24 +251,6 @@ const fmtH = (min) => (min ? (Math.round(min / 6) / 10).toString() : "—");
 const fmtL = (ml) => (ml ? (Math.round(ml / 50) / 20).toString() : "0");
 
 // ---------- визуализации ----------
-// сон: волна последних 7 ночей с узлами
-function vizWave(days, goal) {
-  const v = days.slice(-7).map((d) => d.sleep_min / 60 || 0), n = v.length;
-  const W = 300, H = 70, max = Math.max(goal / 60 + 1, ...v, 1);
-  const X = (i) => 10 + (i * (W - 20)) / Math.max(1, n - 1), Y = (h) => H - 8 - (h / max) * (H - 18);
-  let path = "";
-  v.forEach((h, i) => {
-    if (!i) { path = `M${X(0)} ${Y(h)}`; return; }
-    const cx = (X(i - 1) + X(i)) / 2;
-    path += ` C${cx} ${Y(v[i - 1])} ${cx} ${Y(h)} ${X(i)} ${Y(h)}`;
-  });
-  const gy = Y(goal / 60);
-  return `<svg class="viz" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-    <line x1="0" x2="${W}" y1="${gy}" y2="${gy}" stroke="#fff" stroke-opacity=".18" stroke-dasharray="2 5"/>
-    <path d="${path}" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.6"/>
-    ${v.map((h, i) => `<circle cx="${X(i)}" cy="${Y(h)}" r="${i === n - 1 ? 4 : 2.6}" fill="${h ? "#fff" : "#ffffff40"}"/>`).join("")}
-  </svg>`;
-}
 // восстановление: сетка точек, заполненная «контуром» от центра снизу
 function vizContour(pct) {
   const C = 22, R = 7, p = (pct ?? 0) / 100;
@@ -276,22 +262,6 @@ function vizContour(pct) {
   }
   return `<svg class="viz" viewBox="0 0 ${C * 10} ${R * 10}">${s}</svg>`;
 }
-// еда: дуга с маркером
-function vizArc(pct) {
-  const p = Math.max(0, Math.min(1, (pct ?? 0) / 100)), r = 40, cx = 50, cy = 50;
-  const pt = (t) => [cx - r * Math.cos(Math.PI * t), cy - r * Math.sin(Math.PI * t)];
-  const [ex, ey] = pt(p);
-  return `<svg class="viz arc" viewBox="0 0 100 56">
-    <path d="M10 50 A40 40 0 0 1 90 50" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="7" stroke-linecap="round"/>
-    ${p > 0 ? `<path d="M10 50 A40 40 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}" fill="none" stroke="#FF8A3D" stroke-width="7" stroke-linecap="round"/>` : ""}
-    <circle cx="${ex.toFixed(2)}" cy="${ey.toFixed(2)}" r="5.5" fill="#fff"/>
-  </svg>`;
-}
-// вода: расходящиеся кольца, заливка по проценту цели
-function vizRipple(pct) {
-  const p = Math.max(0, Math.min(1, (pct ?? 0) / 100));
-  return `<div class="ripple" style="--p:${p}"><i></i><i></i><i></i><b style="height:${Math.round(p * 100)}%"></b></div>`;
-}
 // составляющие: 4 столбика по 6 уровней
 function vizBars(parts) {
   return `<div class="mbars">${parts.map(([label, v, col]) => {
@@ -301,80 +271,137 @@ function vizBars(parts) {
   }).join("")}</div>`;
 }
 
-// ---------- сегодня ----------
+// ---------- сегодня: каркас «телеметрии» ----------
+// волны сна: 3 дуги — эта неделя (ярко), прошлая неделя (тускло), цель (пунктир); узлы только на текущей
+function vizWave(days, goal) {
+  const W = 300, H = 78, cur = days.slice(-7).map((d) => d.sleep_min / 60 || null), prev = days.slice(-14, -7).map((d) => d.sleep_min / 60 || null);
+  const max = Math.max(goal / 60 + 1.5, ...cur.filter(Boolean), ...prev.filter(Boolean), 1);
+  const X = (i) => 8 + (i * (W - 16)) / 6, Y = (h) => H - 10 - (h / max) * (H - 22);
+  const curve = (arr) => {
+    const pts = arr.map((h, i) => [X(i), Y(h ?? 0), h != null]).filter((p) => p[2]);
+    if (pts.length < 2) return "";
+    let d = `M${pts[0][0]} ${pts[0][1]}`;
+    for (let i = 1; i < pts.length; i++) { const cx = (pts[i - 1][0] + pts[i][0]) / 2; d += ` C${cx} ${pts[i - 1][1]} ${cx} ${pts[i][1]} ${pts[i][0]} ${pts[i][1]}`; }
+    return d;
+  };
+  const gy = Y(goal / 60);
+  return `<svg class="viz" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 ${gy} Q${W / 2} ${gy - 6} ${W} ${gy}" fill="none" stroke="#fff" stroke-opacity=".22" stroke-dasharray="2 5"/>
+    <path d="${curve(prev)}" fill="none" stroke="#E7A6FF" stroke-opacity=".3" stroke-width="1.4"/>
+    <path d="${curve(cur)}" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="1.8"/>
+    ${cur.map((h, i) => `<circle cx="${X(i)}" cy="${Y(h ?? 0)}" r="${i === 6 ? 4.2 : 2.6}" fill="${h ? "#fff" : "#ffffff22"}"/>`).join("")}
+  </svg>`;
+}
+// еда: дуговой трек с одной точкой-маркером; недобор/перегруз = смещение маркера, без красного
+function vizArc(pct) {
+  const known = pct != null, p = known ? Math.max(0, Math.min(1, pct / 100)) : 0, r = 40, cx = 50, cy = 50;
+  const pt = (t) => [cx - r * Math.cos(Math.PI * t), cy - r * Math.sin(Math.PI * t)];
+  const [ex, ey] = pt(p);
+  return `<svg class="viz arc" viewBox="0 0 100 56" aria-hidden="true">
+    <path d="M10 50 A40 40 0 0 1 90 50" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="6" stroke-linecap="round" ${known ? "" : 'stroke-dasharray="1 6"'}/>
+    ${known ? `<circle cx="${ex.toFixed(2)}" cy="${ey.toFixed(2)}" r="6" fill="#FF8A3D" stroke="#fff" stroke-width="2"/>` : ""}
+  </svg>`;
+}
+// вода: концентрические кольца-рябь + точки, сколько колец «залито»
+function vizRipple(pct) {
+  const p = pct == null ? 0 : Math.max(0, Math.min(1, pct / 100)), rings = 5;
+  let s = "";
+  for (let i = 1; i <= rings; i++) {
+    const on = i / rings <= p + 1e-9;
+    s += `<circle cx="50" cy="50" r="${i * 9}" fill="none" stroke="${on ? "#5B6CFF" : "#fff"}" stroke-opacity="${on ? 0.9 : 0.1}" stroke-width="${on ? 1.6 : 1}"/>`;
+    for (let k = 0; k < i * 3; k++) {
+      const a = (k / (i * 3)) * Math.PI * 2 + i;
+      if (on) s += `<circle cx="${(50 + Math.cos(a) * i * 9).toFixed(1)}" cy="${(50 + Math.sin(a) * i * 9).toFixed(1)}" r="1.1" fill="#C7CEFF"/>`;
+    }
+  }
+  return `<svg class="viz rip" viewBox="0 0 100 100" aria-hidden="true"><g class="ripg">${s}</g><circle cx="50" cy="50" r="3" fill="#fff"/></svg>`;
+}
+// энергия: 7 матричных столбиков по 6 уровней (восстановление за неделю) + точки-индикаторы
+function vizEnergy(days) {
+  return `<div class="ebars" aria-hidden="true">${days.slice(-7).map((d, i, a) => {
+    const lvl = d.E == null ? 0 : Math.max(1, Math.round((d.E / 100) * 6));
+    return `<div class="ecol ${i === a.length - 1 ? "now" : ""}">${[6, 5, 4, 3, 2, 1].map((k) => `<i class="${k <= lvl ? "on" : ""}"></i>`).join("")}</div>`;
+  }).join("")}</div>`;
+}
+
+function confDots(d) {
+  const have = [d.sleep_min > 0, d.quality != null, MEALS.some((k) => foodOf(d)[k]), d.water_ml > 0, d.E != null];
+  const names = ["сон", "оценка сна", "еда", "вода", "восстановление"];
+  return `<div class="cdots" aria-label="Заполнено: ${names.filter((_, i) => have[i]).join(", ") || "ничего"}">
+    ${have.map((h) => `<i class="${h ? "on" : ""}"></i>`).join("")}</div>`;
+}
+// локальный акцент на карточке: нет данных → серая; балл < 45 → тёплая рамка только у неё
+const cardState = (v) => (v == null ? "nodata" : v < 45 ? "low" : "");
+
 function viewToday() {
   const me = data.me, d = todayOf(me), g = G(), p = data.partner;
-  const conf = Math.round((d.conf ?? 0) * 3);
-  const head = `<div class="lihead fade">
-    <div><div class="muted" style="font-size:13px">${WD[new Date().getDay()]}, ${new Date().getDate()} ${MON[new Date().getMonth()]}</div>
-      <div class="lititle">Life Index</div>
-      <div class="cdots" aria-label="Данных: ${Math.round((d.conf ?? 0) * 100)}%">${[0, 1, 2].map((i) => `<i class="${i < conf ? "on" : ""}"></i>`).join("")}<span>${["сон", "еда", "вода"].filter((_, i) => [d.S, d.N, d.W][i] != null).join(" · ") || "нет данных"}</span></div></div>
-    <div class="liscore">${matrix(d.li ?? "—", 58, liColor(d.li))}</div>
-  </div>`;
+  const empty = d.li == null, conf = Math.round((d.conf ?? 0) * 100);
+  document.body.classList.toggle("empty-day", empty);
 
-  let strip = "";
-  if (!me.solo && partnerOk()) strip = `<div class="strip fade">${personCard(me, COL[0])}${personCard(p, COL[1])}</div>`;
+  const head = `<header class="tele fade">
+    <div class="tbar"><button class="tclose" onclick="tg.close()" aria-label="Закрыть">×</button><b>Life Index</b><button class="tclose" onclick="goTab('settings')" aria-label="Настройки">⋯</button></div>
+    <div class="tscore">${empty ? `<span class="mx dash" role="img" aria-label="Нет данных">${matrix("--", 64, "#8C92A4")}</span>` : matrix(d.li, 64, liColor(d.li))}</div>
+    <div class="tsub">Life Index Score ${confDots(d)}${empty ? "" : `<span class="conf ${conf < 100 ? "pre" : ""}">Conf ${conf}%${conf < 67 ? " · предварительно" : ""}</span>`}</div>
+  </header>`;
+
   const chips = [];
   if ((me.li_streak ?? 0) >= 2) chips.push(`🔥 ${me.li_streak} ${dni(me.li_streak)} LI ≥ 70`);
-  const chipHtml = (chips.length ? `<div class="chips-row fade">${chips.map((c) => `<span class="schip">${c}</span>`).join("")}</div>` : "") + streakChips(me);
+  if (partnerOk()) chips.push(`💞 ${esc(p.name)}: LI ${todayOf(p).li ?? "—"}${p.open ? " · 🌙" : ""}`);
+  const chipHtml = chips.length ? `<div class="chips-row fade">${chips.map((c) => `<span class="schip">${c}</span>`).join("")}</div>` : "";
 
-  // сон
-  let sleepSub, sleepBtn;
-  if (me.open) {
-    sleepSub = `<div class="sub">Спишь с ${clock(me.open.bed_at)}</div>`;
-    sleepBtn = `<button class="hbtn" onclick="act('wake')" aria-label="Проснулся">☀️</button>`;
-  } else {
-    sleepSub = d.sleep_min && me.last
-      ? (me.last.quality ? stars(me.last.id, me.last.quality) : `<div class="sub">Как спалось?</div>${stars(me.last.id, 0)}`)
-      : `<div class="sub">Нажми луну, когда ляжешь</div>`;
-    sleepBtn = `<button class="hbtn" onclick="act('bed')" aria-label="Иду спать">🌙</button>`;
-  }
+  // hero: сон / восстановление, листаются, соседние выглядывают по краям
   const naps = napsFor(me, d.day), napSum = naps.reduce((a, n) => a + n.dur, 0);
-  const night = skyPhase(me, d.day) === "night";
-
-  const sleepCard = `<div class="glow g-sleep hero-card">${night ? skyHtml("night").replace("<i class=\"moon\"></i>", "") : ""}
-    <div class="label">Сон <button class="link" onclick="openSleep()">✎</button></div>
-    <div class="metric">${matrix(fmtH(d.sleep_min), 44)}<span class="unit">ч</span></div>
-    <div class="sub">${napSum ? `ночью ${hm(d.sleep_min - napSum)} · днём ${hm(napSum)}` : `цель ${hm(g.sleep)}`}</div>
-    ${sleepSub}
-    ${vizWave(me.days, g.sleep)}
-    ${me.open ? "" : `<button class="napbtn" onclick="openNap()">＋ дневной</button>`}
-    ${sleepBtn}
+  const sleepBtn = me.open
+    ? `<button class="hbtn" onclick="act('wake')" aria-label="Проснулся">☀️</button>`
+    : `<button class="hbtn" onclick="act('bed')" aria-label="Иду спать">🌙</button>`;
+  const rate = !me.open && d.sleep_min && me.last && !me.last.quality ? stars(me.last.id, 0) : "";
+  const sleepCard = `<div class="glow g-sleep hero-card ${cardState(d.S)}">${skyPhase(me, d.day) === "night" ? skyHtml("night").replace('<i class="moon"></i>', "") : ""}
+    <div class="label">Сон</div>
+    <div class="metric">${d.sleep_min ? matrix(fmtH(d.sleep_min) + "h", 46) : matrix("--", 46, "#8C92A4")}</div>
+    <div class="sub">${me.open ? `Спишь с ${clock(me.open.bed_at)}` : napSum ? `Ночью ${hm(d.sleep_min - napSum)} · днём ${hm(napSum)}` : "Hours slept"}</div>
+    ${rate}${vizWave(me.days, g.sleep)}${sleepBtn}
   </div>`;
-  const recCard = `<div class="glow g-focus hero-card">
+  const recCard = `<div class="glow g-focus hero-card ${cardState(d.E)}">
     <div class="label">Восстановление</div>
-    <div class="metric">${matrix(d.E ?? "—", 44)}<span class="unit">%</span></div>
-    <div class="sub">По снам за несколько дней: недосып копится, хорошие ночи его гасят</div>
+    <div class="metric">${d.E != null ? matrix(d.E + "%", 46) : matrix("--", 46, "#8C92A4")}</div>
+    <div class="sub">EWMA readiness · сон за несколько дней</div>
     ${vizContour(d.E)}
   </div>`;
 
-  const f = foodOf(d), gn = goodN(f);
-  const foodCard = `<button class="glow g-food bento" onclick="openFood()">
+  // bento 2×2
+  const f = foodOf(d);
+  const food = `<button class="glow g-food bento ${cardState(d.N)}" onclick="openFood()">
     <div class="label">Еда</div>
-    <div class="metric sm">${matrix(d.N ?? "—", 30)}<span class="unit">%</span></div>
-    <div class="sub">${fline(f)} · ${gn}/${g.food}</div>
+    <div class="metric sm">${d.N != null ? matrix(d.N + "%", 30) : matrix("--", 30, "#8C92A4")}</div>
+    <div class="sub">${fline(f)}</div>
     ${vizArc(d.N)}
   </button>`;
-  const wGoal = g.water || 2000, wPct = d.water_ml ? (d.water_ml / wGoal) * 100 : 0;
-  const waterCard = `<div class="glow g-water bento">
-    <div class="label">Вода <button class="link" onclick="undoWater()">↩︎</button></div>
-    <div class="metric sm">${matrix(fmtL(d.water_ml), 30)}<span class="unit">л</span></div>
-    <div class="sub">цель ${fmtL(wGoal)} л</div>
-    ${vizRipple(wPct)}
-    <button class="wbtn" onclick="addWater(250)">＋250 мл</button>
+  const wGoal = g.water || 2000;
+  const water = `<div class="glow g-water bento ${cardState(d.W)}">
+    <div class="label">Вода <button class="link" onclick="undoWater()" aria-label="Отменить последнюю">↩︎</button></div>
+    <div class="metric sm">${d.water_ml ? matrix(fmtL(d.water_ml) + "L", 30) : matrix("--", 30, "#8C92A4")}</div>
+    <div class="sub">цель ${fmtL(wGoal)} L</div>
+    ${vizRipple(d.W)}
+  </div>`;
+  const energy = `<div class="glow g-focus status ${cardState(d.E)}">
+    <div class="label">Энергия <span class="sval">${d.E ?? "—"}</span></div>
+    ${vizEnergy(me.days)}
+  </div>`;
+  const focusOn = !me.reminders;
+  const focus = `<div class="glow g-water status ${focusOn ? "focus-on" : "nodata"}">
+    <div class="label">Фокус</div>
+    <label class="fsw"><input type="checkbox" ${focusOn ? "checked" : ""} onchange="setFocus(this.checked)"><i></i></label>
+    <div class="sub">${focusOn ? "Бот молчит" : "Напоминания вкл."}</div>
   </div>`;
 
-  const parts = `<div class="card fade">
-    <div class="label">Из чего складывается</div>
-    ${vizBars([["сон", d.S, "#C837AB"], ["еда", d.N, "#FF8A3D"], ["вода", d.W, "#5B6CFF"], ["восст.", d.E, "#8F84FF"]])}
-    <div class="sub" style="font-size:12px;margin-top:10px">Нет данных — показатель не учитывается и не тянет индекс вниз.</div>
-  </div>`;
-
-  return head + strip + chipHtml + `
+  return head + chipHtml + `
   <div class="carousel fade">${sleepCard}${recCard}</div>
-  <div class="bento2 fade">${foodCard}${waterCard}</div>
-  ${parts}`;
+  <div class="bento2 fade">${food}${water}${energy}${focus}</div>`;
 }
+
+// фокус = тихий режим: бот не присылает напоминаний и пингов
+function setFocus(on) { tap(); call("settings", { reminders: !on }, on ? "🎧 Фокус: бот молчит" : "🔔 Напоминания снова включены"); }
+function goTab(t) { tab = t; select(); render(); window.scrollTo(0, 0); }
 
 // ---------- шторка еды и вода ----------
 function openFood() {
