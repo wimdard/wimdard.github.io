@@ -359,7 +359,7 @@ body::before{content:"";position:fixed;inset:0;background:#050508;opacity:.7;z-i
 .tsub .cdots{margin:0}
 .conf{font-weight:600;color:#7CF2B0}
 .conf.pre{color:#FFC46B}
-.mx.dash svg circle{opacity:.5}
+.mx.dash svg circle{}
 
 .carousel{min-height:30vh;gap:10px;padding:0 20px;margin:0 -14px 14px;scroll-padding:0 20px}
 .hero-card{flex:0 0 calc(100% - 40px);min-height:30vh;border-radius:28px;
@@ -398,6 +398,63 @@ body.empty-day .dock .add{animation:soft 2.4s ease-in-out infinite}
 @keyframes soft{0%,100%{box-shadow:var(--rim)}50%{box-shadow:inset 0 0 0 1px rgba(255,255,255,.3),0 0 14px rgba(143,132,255,.35)}}
 .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 @media (prefers-reduced-motion:reduce){.ripg,body.empty-day .dock .add{animation:none}}
+
+/* ---------- макет v3 (Figma) ---------- */
+button{-webkit-tap-highlight-color:transparent;-webkit-appearance:none;appearance:none;outline:none}
+.mx.off svg circle{opacity:.06}
+.mx.off svg circle[opacity="1"]{opacity:.35}
+.tele{min-height:0;padding:4px 0 14px}
+.ttl{font-size:15px;font-weight:600;margin-bottom:10px}
+.tscore{margin:0 0 10px}
+.pchip{margin:12px auto 0;display:inline-flex;align-items:center;gap:6px;border:0;border-radius:99px;padding:7px 12px;background:rgba(255,255,255,.06);box-shadow:var(--rim);color:var(--text);font:600 12px Inter,system-ui}
+.pchip svg{color:var(--her);width:14px;height:14px}
+
+.carousel{min-height:0;display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -14px;padding:0 24px;scroll-padding:0 24px;scrollbar-width:none}
+.hcard{flex:0 0 calc(100% - 48px);scroll-snap-align:center;position:relative;overflow:hidden;border-radius:28px;height:250px;padding:18px;display:flex;flex-direction:column;align-items:center;color:#fff;box-shadow:var(--rim)}
+.h-sleep{background:linear-gradient(180deg,#C837AB 0%,#8E2BB0 55%,#5B147A 100%)}
+.h-rec{background:linear-gradient(180deg,#5A4FCF 0%,#2A237A 60%,#191645 100%)}
+.hcard.nodata{background:linear-gradient(180deg,#24252F 0%,#14151C 100%)}
+.htop{align-self:stretch;display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:500;color:rgba(255,255,255,.85);min-height:32px}
+.hico{width:32px;height:32px;border-radius:50%;border:0;display:grid;place-items:center;color:#fff;background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
+.hico:active{transform:scale(.9)}
+.hval{margin-top:26px}
+.hunit{margin-top:8px;font-size:14px;font-weight:500;color:rgba(255,255,255,.8);text-align:center}
+.hrate{position:relative;z-index:2;margin-top:6px}
+.hviz{position:absolute;left:0;right:0;bottom:0;width:100%;height:96px;pointer-events:none}
+.pager{display:flex;align-items:center;justify-content:center;gap:6px;margin:12px 0 14px;font-size:12px;font-weight:500;color:var(--hint)}
+.pager span{margin-right:2px}
+.pager i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.25);transition:.2s}
+.pager i.on{background:#fff}
+
+.bento3{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.bcol{display:flex;flex-direction:column;gap:12px}
+.tile{position:relative;overflow:hidden;border:0;text-align:left;color:#fff;font:inherit;border-radius:22px;padding:14px;display:flex;flex-direction:column;gap:4px;box-shadow:var(--rim)}
+.tl{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:500;color:rgba(255,255,255,.85)}
+.tgrow{flex:1}
+.tv{display:flex;align-items:flex-end;gap:6px}
+.tv span{font-size:13px;color:var(--hint);padding-bottom:2px}
+.tv sup{font-size:12px;font-weight:600;color:rgba(255,255,255,.8);align-self:flex-start}
+.ts{font-size:12px;color:rgba(255,255,255,.65)}
+.t-streak{background:#0D0E14;min-height:252px}
+.t-streak .track{width:100%;height:14px;margin-top:10px}
+.t-focus{background:linear-gradient(180deg,#2B3FA8,#0B1026);min-height:96px;justify-content:space-between}
+.t-water{background:linear-gradient(200deg,#5B6CFF 0%,#1A2370 55%,#0D0E14 100%);min-height:144px}
+.t-water .rings{position:absolute;right:0;bottom:0;width:70px;height:70px}
+.tlink{border:0;background:none;color:#fff;opacity:.75;padding:2px;display:grid;place-items:center}
+.t-food{flex-direction:row;align-items:center;justify-content:space-between;width:100%;padding:14px 16px;background:linear-gradient(90deg,#2A0E07 0%,#E8531E 65%,#FF8A3D 100%)}
+.t-food .fl{display:flex;flex-direction:column;gap:4px;min-width:0}
+.t-food .fviz{width:96px;height:54px;flex:0 0 auto}
+.tile.dim{filter:saturate(.35) brightness(.8)}
+.t-focus .fsw{margin:0}
+.fsw input:checked+i{background:#5B6CFF}
+
+/* док v3: белая главная кнопка, нейтральные иконки, без обводок */
+body{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+.dock{gap:6px;padding:6px;min-height:0;background:rgba(20,21,29,.85)}
+.dock button,.dock .add{border:0;box-shadow:none;background:rgba(255,255,255,.08);color:#F5F7FA;font:600 14px Inter,system-ui;padding:11px 14px;animation:none}
+.dock .add.main{background:#fff;color:#050508}
+.dock .ico{width:42px;height:42px;padding:0;display:grid;place-items:center;background:rgba(255,255,255,.08);color:#F5F7FA}
+body.empty-day .dock .add.main{animation:soft 2.4s ease-in-out infinite}
 </style>
 </head>
 <body>
@@ -409,12 +466,11 @@ body.empty-day .dock .add{animation:soft 2.4s ease-in-out infinite}
 </main>
 
 <nav class="dock hidden" id="dock">
-  <button class="add" onclick="openSleep()">＋ Сон</button>
-  <button class="add" onclick="addWater(250)">＋ Вода</button>
-  <button class="add" onclick="openFood()">＋ Еда</button>
-  <span class="dsep"></span>
-  <button class="ico" onclick="goTab('week')" aria-label="Статистика">📈</button>
-  <button class="ico" id="dock-pair" onclick="goTab('pair')" aria-label="Пара">💞</button>
+  <button class="add main" onclick="openSleep()">+ Сон</button>
+  <button class="add" onclick="addWater(250)">+ Вода</button>
+  <button class="add" onclick="openFood()">+ Еда</button>
+  <button class="ico" onclick="goTab('week')" aria-label="Статистика"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></button>
+  <button class="ico" id="dock-pair" onclick="goTab('pair')" aria-label="Пара"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg></button>
 </nav>
 
 <nav class="tabs hidden" id="tabs">
@@ -428,6 +484,6 @@ body.empty-day .dock .add{animation:soft 2.4s ease-in-out infinite}
 <div class="sheet" id="sheet"></div>
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=1798586083"></script>
+<script src="app.js?v=1798587013"></script>
 </body>
 </html>
