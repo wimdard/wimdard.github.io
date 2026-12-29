@@ -103,7 +103,7 @@ function render() {
   $("#dock-pair").classList.toggle("hidden", !partnerOk());
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   $("#view").innerHTML = { today: viewToday, week: viewWeek, pair: viewPair, settings: viewSettings }[tab]();
-  if (tab === "today") bindCarousel();
+  if (tab === "today") { bindCarousel(); if (typeof queueTilt === "function") queueTilt(); }
   // «Назад» Telegram на внутренних вкладках
   try { tab === "today" ? tg.BackButton.hide() : tg.BackButton.show(); } catch (e) {}
 }
@@ -1239,6 +1239,7 @@ function gradSection() {
     <div class="label">Оформление блоков</div>
     <div class="ggrid">${Object.keys(GRADS).map((k) => `<button class="gcell" onclick="openGrad('${k}')"><i style="background:var(--gr-${k})"></i><span>${GRADS[k].n}</span></button>`).join("")}</div>
     <div class="sub" style="font-size:12px">Совет: на главном экране долго удерживай любой блок — откроется его градиент.</div>
+    <div class="item" style="margin-top:6px"><span>3D-объём и наклон</span><label class="fsw"><input type="checkbox" ${fx3d ? "checked" : ""} onchange="set3d(this.checked)"><i></i></label></div>
     ${Object.keys(gradUser).length ? `<button class="link" style="margin-top:8px" onclick="gResetAll()">↺ Вернуть все цвета</button>` : ""}
   </div>`;
 }
@@ -1262,3 +1263,83 @@ function gradSection() {
   view.addEventListener("click", (e) => { if (fired) { e.preventDefault(); e.stopPropagation(); fired = false; } }, true);
   view.addEventListener("contextmenu", (e) => { if (e.target.closest("[data-grad],[data-key]")) e.preventDefault(); });
 })();
+
+// ---------- 3D: объём, блик и наклон ----------
+let fx3d = localStorage.getItem("fx3d") !== "0" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+document.body.classList.toggle("fx3d", fx3d);
+const TILT = 9; // макс. градусов
+let tiltRaf = 0, tiltX = 0, tiltY = 0, touchEl = null;
+
+function paintTilt() {
+  tiltRaf = 0;
+  const els = document.querySelectorAll("#view .hcard, #view .tile");
+  const vh = innerHeight;
+  els.forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > vh) return;
+    let x = tiltX, y = tiltY;
+    if (touchEl === el) { x = el._tx; y = el._ty; } // палец сильнее гироскопа
+    el.style.setProperty("--rx", (-y * TILT).toFixed(2) + "deg");
+    el.style.setProperty("--ry", (x * TILT).toFixed(2) + "deg");
+    el.style.setProperty("--gx", (50 + x * 45).toFixed(1) + "%");
+    el.style.setProperty("--gy", (30 + y * 45).toFixed(1) + "%");
+    el.style.setProperty("--px", (x * 7).toFixed(1) + "px");
+    el.style.setProperty("--py", (y * 7).toFixed(1) + "px");
+  });
+}
+const queueTilt = () => { if (fx3d && !tiltRaf) tiltRaf = requestAnimationFrame(paintTilt); };
+
+// палец: блок наклоняется к точке касания
+(function touchTilt() {
+  const view = document.getElementById("view");
+  if (!view) return;
+  view.addEventListener("pointerdown", (e) => {
+    const el = e.target.closest(".hcard, .tile"); if (!el || !fx3d) return;
+    touchEl = el; el.classList.add("press"); move(e);
+  });
+  const move = (e) => {
+    if (!touchEl) return;
+    const r = touchEl.getBoundingClientRect();
+    touchEl._tx = clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1, 1);
+    touchEl._ty = clamp(((e.clientY - r.top) / r.height) * 2 - 1, -1, 1);
+    queueTilt();
+  };
+  view.addEventListener("pointermove", move);
+  const up = () => { if (!touchEl) return; touchEl.classList.remove("press"); touchEl = null; queueTilt(); };
+  ["pointerup", "pointercancel", "pointerleave"].forEach((ev) => view.addEventListener(ev, up));
+})();
+
+// гироскоп Telegram (Bot API 8.0+), иначе — без него
+let gyroOn = false, base = null;
+function onGyro() {
+  const o = tg.DeviceOrientation; if (!o || o.beta == null) return;
+  const b = o.beta, g = o.gamma; // радианы
+  if (!base) base = { b, g };
+  base.b += (b - base.b) * 0.02; base.g += (g - base.g) * 0.02; // медленно «забываем» исходный наклон
+  tiltX += (clamp((g - base.g) / 0.35, -1, 1) - tiltX) * 0.25;
+  tiltY += (clamp((b - base.b) / 0.35, -1, 1) - tiltY) * 0.25;
+  queueTilt();
+}
+function startGyro() {
+  if (gyroOn || !fx3d) return;
+  try {
+    if (!tg.DeviceOrientation || !tg.isVersionAtLeast?.("8.0")) return;
+    tg.onEvent("deviceOrientationChanged", onGyro);
+    tg.DeviceOrientation.start({ refresh_rate: 40 });
+    gyroOn = true;
+  } catch (e) {}
+}
+function stopGyro() {
+  if (!gyroOn) return;
+  try { tg.DeviceOrientation.stop(); tg.offEvent("deviceOrientationChanged", onGyro); } catch (e) {}
+  gyroOn = false; base = null; tiltX = tiltY = 0; queueTilt();
+}
+addEventListener("scroll", queueTilt, { passive: true });
+document.addEventListener("scroll", (e) => { if (e.target.id === "car") queueTilt(); }, { capture: true, passive: true });
+
+function set3d(on) {
+  fx3d = on; localStorage.setItem("fx3d", on ? "1" : "0");
+  document.body.classList.toggle("fx3d", on); tap();
+  on ? startGyro() : stopGyro();
+}
+startGyro();

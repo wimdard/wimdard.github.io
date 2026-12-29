@@ -505,6 +505,56 @@ body.empty-day .dock .add.main{animation:soft 2.4s ease-in-out infinite}
 .gcell{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--text);font-size:11px;padding:0}
 .gcell i{width:100%;aspect-ratio:1;border-radius:16px;box-shadow:var(--rim)}
 .gcell span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+
+/* ---------- 3D-объём ---------- */
+body.fx3d .hcard,body.fx3d .tile{
+  --rx:0deg;--ry:0deg;--gx:50%;--gy:30%;--px:0px;--py:0px;
+  transform:perspective(700px) rotateX(var(--rx)) rotateY(var(--ry));
+  transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .3s,filter .3s;
+  will-change:transform;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.45),          /* верхняя грань */
+    inset 0 -10px 22px rgba(0,0,0,.38),          /* нижняя тень внутри */
+    inset 0 0 0 1px rgba(255,255,255,.10),        /* кант */
+    0 2px 0 rgba(0,0,0,.35),
+    0 18px 36px -10px rgba(0,0,0,.75),            /* тень под блоком */
+    0 34px 60px -24px rgba(0,0,0,.6);
+}
+body.fx3d .hcard.press,body.fx3d .tile.press{transition:transform .12s;transform:perspective(700px) rotateX(var(--rx)) rotateY(var(--ry)) scale(.975)}
+/* стеклянный блик, следует за наклоном */
+body.fx3d .hcard::before,body.fx3d .tile::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:1;
+  background:
+    radial-gradient(120% 70% at var(--gx) var(--gy),rgba(255,255,255,.34),rgba(255,255,255,0) 55%),
+    linear-gradient(180deg,rgba(255,255,255,.16) 0%,rgba(255,255,255,0) 38%);
+  mix-blend-mode:soft-light;transition:background .2s
+}
+/* рельеф снизу: «толщина» стекла */
+body.fx3d .hcard::after,body.fx3d .tile::after{
+  content:"";position:absolute;left:10%;right:10%;bottom:0;height:40%;border-radius:inherit;pointer-events:none;z-index:1;
+  background:radial-gradient(60% 100% at 50% 100%,rgba(255,255,255,.14),transparent 70%);
+}
+body.fx3d .hcard>*,body.fx3d .tile>*{position:relative;z-index:2}
+body.fx3d .hcard>.hviz,body.fx3d .tile>.rings{position:absolute;z-index:2}
+/* параллакс слоёв: цифры ближе, графики дальше */
+body.fx3d .hval,body.fx3d .tv{transform:translate(var(--px),var(--py));transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+body.fx3d .hviz,body.fx3d .rings,body.fx3d .fviz,body.fx3d .bal,body.fx3d .spark,body.fx3d .track{transform:translate(calc(var(--px) * -.45),calc(var(--py) * -.45));transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+/* выпуклые точечные цифры */
+body.fx3d .hval svg,body.fx3d .tv svg,body.fx3d .tscore svg{
+  filter:drop-shadow(0 1px 0 rgba(255,255,255,.35)) drop-shadow(0 2px 0 rgba(0,0,0,.25)) drop-shadow(0 6px 10px rgba(0,0,0,.45))
+}
+body.fx3d .tscore svg{filter:drop-shadow(0 2px 0 rgba(0,0,0,.4)) drop-shadow(0 0 18px currentColor) drop-shadow(0 10px 18px rgba(0,0,0,.6))}
+body.fx3d .bdots i.on,body.fx3d .qdots i.on{box-shadow:inset 0 -2px 2px rgba(0,0,0,.25),inset 0 1px 1px rgba(255,255,255,.8),0 2px 6px rgba(0,0,0,.4)}
+/* карусель: соседние карточки чуть повёрнуты вглубь */
+body.fx3d .carousel{padding-top:6px;padding-bottom:26px;margin-bottom:-14px}
+body.fx3d .tile.sel{box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 0 0 1.5px rgba(255,255,255,.75),0 0 26px rgba(255,255,255,.14),0 18px 36px -10px rgba(0,0,0,.75)}
+/* кнопки дока — выпуклые */
+body.fx3d .dock{box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 18px 40px rgba(0,0,0,.6)}
+body.fx3d .dock button{box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -2px 4px rgba(0,0,0,.35),0 2px 6px rgba(0,0,0,.35)}
+body.fx3d .dock .add.main{background:linear-gradient(180deg,#fff,#D9DCE6);box-shadow:inset 0 1px 0 #fff,inset 0 -3px 6px rgba(0,0,0,.15),0 6px 16px rgba(255,255,255,.12)}
+body.fx3d .dock button:active{transform:translateY(1px);box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
+body.fx3d .gprev{box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -10px 22px rgba(0,0,0,.38),0 18px 36px -10px rgba(0,0,0,.75)}
+@media (prefers-reduced-motion:reduce){body.fx3d .hcard,body.fx3d .tile{transform:none}}
 </style>
 </head>
 <body>
@@ -534,6 +584,6 @@ body.empty-day .dock .add.main{animation:soft 2.4s ease-in-out infinite}
 <div class="sheet" id="sheet"></div>
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=1798587984"></script>
+<script src="app.js?v=1798588304"></script>
 </body>
 </html>
