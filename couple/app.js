@@ -1,7 +1,7 @@
 const API = "https://uzgciarcoxmyhgrvhkkd.supabase.co/functions/v1/smart-api";
 const tg = window.Telegram.WebApp;
 tg.ready(); tg.expand();
-try { tg.setHeaderColor("secondary_bg_color"); tg.setBackgroundColor("secondary_bg_color"); } catch (e) {}
+try { tg.setHeaderColor("#050508"); tg.setBackgroundColor("#050508"); tg.setBottomBarColor?.("#050508"); } catch (e) {}
 try { tg.disableVerticalSwipes(); } catch (e) {}
 
 const KINDS = {
@@ -71,6 +71,7 @@ async function call(action, extra = {}, okMsg) {
     }
     data = j; render();
     if (sheet === "day" && editDay) { if (action === "delete_sleep") dq = 0; renderDay(); }
+    if (sheet === "food") renderFood();
     if (okMsg) { success(); toast(okMsg); }
     return true;
   } catch (e) {
@@ -93,6 +94,8 @@ function render() {
   }[tab];
   // в соло-режиме вкладка «Пара» скрыта
   $("#tabbtn-pair").classList.toggle("hidden", !!data.me.solo);
+  $(".hdr").classList.toggle("hidden", tab === "today");
+  $("#dock").classList.toggle("hidden", tab !== "today");
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   $("#view").innerHTML = { today: viewToday, week: viewWeek, pair: viewPair, settings: viewSettings }[tab]();
 }
@@ -101,6 +104,7 @@ function personCard(p, color) {
   const d = todayOf(p);
   return `<div class="person" style="--c:${color}">
     <div class="name">${esc(p.name)} ${p.open ? '<span class="badge">🌙 спит</span>' : ""}</div>
+    <div class="stat"><span>LI</span><b style="color:${liColor(d.li)}">${d.li ?? "—"}</b></div>
     <div class="stat"><span>Сон</span><b>${hm(d.sleep_min)}</b></div>
     <div class="stat"><span>Еда</span><b class="fline">${fline(foodOf(d))}</b></div>
   </div>`;
@@ -172,20 +176,152 @@ function streakChips(p) {
   return chips.length ? `<div class="chips-row fade">${chips.map((c) => `<span class="schip">${c}</span>`).join("")}</div>` : "";
 }
 
+// ---------- живое небо на карточке сна ----------
+// спишь → ночь; до 2 часов после пробуждения → рассвет; дальше по часам: день, закат, ночь
+function skyPhase(me, day) {
+  if (me.open) return "night";
+  const now = new Date(), min = now.getHours() * 60 + now.getMinutes();
+  const woke = [...(me.nights || [])].reverse().find((n) => n.day === day && !n.nap);
+  if (woke && min - woke.wake >= 0 && min - woke.wake <= 120) return "dawn";
+  const h = now.getHours();
+  if (h >= 22 || h < 5) return "night";
+  if (h < 9) return "dawn";
+  if (h < 18) return "sky";
+  return "dusk";
+}
+function skyHtml(phase) {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const stars = (n) => Array.from({ length: n }, () => {
+    const s = (1 + rnd() * 2).toFixed(1);
+    return `<i class="star" style="left:${(rnd() * 100).toFixed(1)}%;top:${(rnd() * 75).toFixed(1)}%;width:${s}px;height:${s}px;animation-delay:${(rnd() * 4).toFixed(2)}s;animation-duration:${(2 + rnd() * 3).toFixed(1)}s"></i>`;
+  }).join("");
+  const parts = {
+    night: `${stars(30)}<i class="moon"></i><i class="shoot"></i>`,
+    dusk: `${stars(10)}<i class="sun low"></i>`,
+    dawn: `<i class="sun rise"></i><i class="cloud c1"></i>`,
+    sky: `<i class="sun"></i><i class="cloud c1"></i><i class="cloud c2"></i>`,
+  };
+  return `<div class="skybg">${parts[phase]}</div>`;
+}
+
+// ---------- точечные цифры (dot-matrix 5×7) ----------
+const GLYPH = {
+  0: ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+  1: ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+  2: ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
+  3: ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+  4: ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+  5: ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+  6: ["00110", "01000", "10000", "11110", "10001", "10001", "01110"],
+  7: ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+  8: ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+  9: ["01110", "10001", "10001", "01111", "00001", "00010", "01100"],
+  ".": ["0", "0", "0", "0", "0", "0", "1"],
+  ",": ["0", "0", "0", "0", "0", "0", "1"],
+  ":": ["0", "0", "1", "0", "0", "1", "0"],
+  "%": ["11001", "11010", "00010", "00100", "01000", "01011", "10011"],
+  "-": ["000", "000", "000", "111", "000", "000", "000"],
+  "—": ["000", "000", "000", "111", "000", "000", "000"],
+  "+": ["00000", "00100", "00100", "11111", "00100", "00100", "00000"],
+};
+// число как SVG из точек; для экранных читалок — обычный текст в aria-label
+function matrix(str, h = 40, color = "#F5F7FA") {
+  const chars = String(str).split("");
+  let x = 0, dots = "";
+  for (const ch of chars) {
+    const g = GLYPH[ch];
+    if (!g) { x += 3; continue; }
+    const w = g[0].length;
+    for (let r = 0; r < 7; r++) for (let c = 0; c < w; c++) {
+      const on = g[r][c] === "1";
+      dots += `<circle cx="${x + c + 0.5}" cy="${r + 0.5}" r="${on ? 0.4 : 0.22}" fill="${color}" opacity="${on ? 1 : 0.07}"/>`;
+    }
+    x += w + 1;
+  }
+  const W = Math.max(1, x - 1);
+  return `<span class="mx" role="img" aria-label="${esc(str)}"><svg viewBox="0 0 ${W} 7" height="${h}" width="${(h * W) / 7}" aria-hidden="true">${dots}</svg></span>`;
+}
+const liColor = (v) => (v == null ? "#8C92A4" : v >= 70 ? "#7CF2B0" : v >= 45 ? "#FFC46B" : "#FF7A59");
+const fmtH = (min) => (min ? (Math.round(min / 6) / 10).toString() : "—");
+const fmtL = (ml) => (ml ? (Math.round(ml / 50) / 20).toString() : "0");
+
+// ---------- визуализации ----------
+// сон: волна последних 7 ночей с узлами
+function vizWave(days, goal) {
+  const v = days.slice(-7).map((d) => d.sleep_min / 60 || 0), n = v.length;
+  const W = 300, H = 70, max = Math.max(goal / 60 + 1, ...v, 1);
+  const X = (i) => 10 + (i * (W - 20)) / Math.max(1, n - 1), Y = (h) => H - 8 - (h / max) * (H - 18);
+  let path = "";
+  v.forEach((h, i) => {
+    if (!i) { path = `M${X(0)} ${Y(h)}`; return; }
+    const cx = (X(i - 1) + X(i)) / 2;
+    path += ` C${cx} ${Y(v[i - 1])} ${cx} ${Y(h)} ${X(i)} ${Y(h)}`;
+  });
+  const gy = Y(goal / 60);
+  return `<svg class="viz" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <line x1="0" x2="${W}" y1="${gy}" y2="${gy}" stroke="#fff" stroke-opacity=".18" stroke-dasharray="2 5"/>
+    <path d="${path}" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.6"/>
+    ${v.map((h, i) => `<circle cx="${X(i)}" cy="${Y(h)}" r="${i === n - 1 ? 4 : 2.6}" fill="${h ? "#fff" : "#ffffff40"}"/>`).join("")}
+  </svg>`;
+}
+// восстановление: сетка точек, заполненная «контуром» от центра снизу
+function vizContour(pct) {
+  const C = 22, R = 7, p = (pct ?? 0) / 100;
+  let s = "";
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+    const dx = (c - (C - 1) / 2) / (C / 2), dy = (R - 1 - r) / R;
+    const on = Math.sqrt(dx * dx * 0.55 + dy * dy) < p * 1.05;
+    s += `<circle cx="${c * 10 + 5}" cy="${r * 10 + 5}" r="${on ? 2.6 : 1.4}" fill="#fff" opacity="${on ? 0.9 - dy * 0.4 : 0.12}"/>`;
+  }
+  return `<svg class="viz" viewBox="0 0 ${C * 10} ${R * 10}">${s}</svg>`;
+}
+// еда: дуга с маркером
+function vizArc(pct) {
+  const p = Math.max(0, Math.min(1, (pct ?? 0) / 100)), r = 40, cx = 50, cy = 50;
+  const pt = (t) => [cx - r * Math.cos(Math.PI * t), cy - r * Math.sin(Math.PI * t)];
+  const [ex, ey] = pt(p);
+  return `<svg class="viz arc" viewBox="0 0 100 56">
+    <path d="M10 50 A40 40 0 0 1 90 50" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="7" stroke-linecap="round"/>
+    ${p > 0 ? `<path d="M10 50 A40 40 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}" fill="none" stroke="#FF8A3D" stroke-width="7" stroke-linecap="round"/>` : ""}
+    <circle cx="${ex.toFixed(2)}" cy="${ey.toFixed(2)}" r="5.5" fill="#fff"/>
+  </svg>`;
+}
+// вода: расходящиеся кольца, заливка по проценту цели
+function vizRipple(pct) {
+  const p = Math.max(0, Math.min(1, (pct ?? 0) / 100));
+  return `<div class="ripple" style="--p:${p}"><i></i><i></i><i></i><b style="height:${Math.round(p * 100)}%"></b></div>`;
+}
+// составляющие: 4 столбика по 6 уровней
+function vizBars(parts) {
+  return `<div class="mbars">${parts.map(([label, v, col]) => {
+    const lvl = v == null ? 0 : Math.max(1, Math.round((v / 100) * 6));
+    return `<div class="mbar"><div class="mcol">${[6, 5, 4, 3, 2, 1].map((k) => `<i style="${k <= lvl ? `background:${col};box-shadow:0 0 8px ${col}88` : ""}"></i>`).join("")}</div>
+      <b>${v == null ? "—" : v}</b><span>${label}</span></div>`;
+  }).join("")}</div>`;
+}
+
 // ---------- сегодня ----------
 function viewToday() {
   const me = data.me, d = todayOf(me), g = G(), p = data.partner;
-  let strip = "";
-  if (!me.solo) {
-    strip = `<div class="strip fade">${personCard(me, COL[0])}${
-      partnerOk() ? personCard(p, COL[1])
-      : p?.solo ? `<div class="person wait">🔒<br>${esc(p.name)}<br>в соло-режиме</div>`
-      : `<div class="person wait">💌<br>Ждём вторую<br>половинку</div>`}</div>`;
-  }
+  const conf = Math.round((d.conf ?? 0) * 3);
+  const head = `<div class="lihead fade">
+    <div><div class="muted" style="font-size:13px">${WD[new Date().getDay()]}, ${new Date().getDate()} ${MON[new Date().getMonth()]}</div>
+      <div class="lititle">Life Index</div>
+      <div class="cdots" aria-label="Данных: ${Math.round((d.conf ?? 0) * 100)}%">${[0, 1, 2].map((i) => `<i class="${i < conf ? "on" : ""}"></i>`).join("")}<span>${["сон", "еда", "вода"].filter((_, i) => [d.S, d.N, d.W][i] != null).join(" · ") || "нет данных"}</span></div></div>
+    <div class="liscore">${matrix(d.li ?? "—", 58, liColor(d.li))}</div>
+  </div>`;
 
+  let strip = "";
+  if (!me.solo && partnerOk()) strip = `<div class="strip fade">${personCard(me, COL[0])}${personCard(p, COL[1])}</div>`;
+  const chips = [];
+  if ((me.li_streak ?? 0) >= 2) chips.push(`🔥 ${me.li_streak} ${dni(me.li_streak)} LI ≥ 70`);
+  const chipHtml = (chips.length ? `<div class="chips-row fade">${chips.map((c) => `<span class="schip">${c}</span>`).join("")}</div>` : "") + streakChips(me);
+
+  // сон
   let sleepSub, sleepBtn;
   if (me.open) {
-    sleepSub = `<div class="sub">Спишь с ${clock(me.open.bed_at)} · нажми, когда проснёшься</div>`;
+    sleepSub = `<div class="sub">Спишь с ${clock(me.open.bed_at)}</div>`;
     sleepBtn = `<button class="hbtn" onclick="act('wake')" aria-label="Проснулся">☀️</button>`;
   } else {
     sleepSub = d.sleep_min && me.last
@@ -193,28 +329,72 @@ function viewToday() {
       : `<div class="sub">Нажми луну, когда ляжешь</div>`;
     sleepBtn = `<button class="hbtn" onclick="act('bed')" aria-label="Иду спать">🌙</button>`;
   }
-  const night = me.open || new Date().getHours() >= 19 || new Date().getHours() < 6;
-  const pct = Math.min(100, Math.round((d.sleep_min / g.sleep) * 100));
-  const f = foodOf(d), gn = goodN(f);
   const naps = napsFor(me, d.day), napSum = naps.reduce((a, n) => a + n.dur, 0);
-  const split = napSum ? `<div class="split"><span>🌙 ночью ${hm(d.sleep_min - napSum)}</span><span>💤 днём ${hm(napSum)}</span></div>` : "";
+  const night = skyPhase(me, d.day) === "night";
 
-  return strip + streakChips(me) + `
-  <div class="hero fade ${night ? "" : "day"}">
-    <div class="label">Сон <button class="link" onclick="openSleep()">✎ изменить</button></div>
-    <div class="num">${hm(d.sleep_min)}</div>
-    ${split}
-    <div class="goal"><i style="width:${pct}%"></i></div>
-    <div class="gl">цель ${hm(g.sleep)}${d.sleep_min ? ` · ${pct}%${pct >= 100 ? " ✓" : ""}` : ""}</div>
+  const sleepCard = `<div class="glow g-sleep hero-card">${night ? skyHtml("night").replace("<i class=\"moon\"></i>", "") : ""}
+    <div class="label">Сон <button class="link" onclick="openSleep()">✎</button></div>
+    <div class="metric">${matrix(fmtH(d.sleep_min), 44)}<span class="unit">ч</span></div>
+    <div class="sub">${napSum ? `ночью ${hm(d.sleep_min - napSum)} · днём ${hm(napSum)}` : `цель ${hm(g.sleep)}`}</div>
     ${sleepSub}
-    ${me.open ? "" : `<button class="napbtn" onclick="openNap()">＋ дневной сон</button>`}
-    <div style="height:${me.open ? 56 : 14}px"></div>${sleepBtn}
-  </div>
-  <div class="card fade">
-    <div class="label">Еда <span class="goalpill ${gn >= g.food ? "ok" : ""}">${gn}/${g.food} хорошо${gn >= g.food ? " ✓" : ""}</span></div>
-    ${mealRate(f)}
+    ${vizWave(me.days, g.sleep)}
+    ${me.open ? "" : `<button class="napbtn" onclick="openNap()">＋ дневной</button>`}
+    ${sleepBtn}
   </div>`;
+  const recCard = `<div class="glow g-focus hero-card">
+    <div class="label">Восстановление</div>
+    <div class="metric">${matrix(d.E ?? "—", 44)}<span class="unit">%</span></div>
+    <div class="sub">По снам за несколько дней: недосып копится, хорошие ночи его гасят</div>
+    ${vizContour(d.E)}
+  </div>`;
+
+  const f = foodOf(d), gn = goodN(f);
+  const foodCard = `<button class="glow g-food bento" onclick="openFood()">
+    <div class="label">Еда</div>
+    <div class="metric sm">${matrix(d.N ?? "—", 30)}<span class="unit">%</span></div>
+    <div class="sub">${fline(f)} · ${gn}/${g.food}</div>
+    ${vizArc(d.N)}
+  </button>`;
+  const wGoal = g.water || 2000, wPct = d.water_ml ? (d.water_ml / wGoal) * 100 : 0;
+  const waterCard = `<div class="glow g-water bento">
+    <div class="label">Вода <button class="link" onclick="undoWater()">↩︎</button></div>
+    <div class="metric sm">${matrix(fmtL(d.water_ml), 30)}<span class="unit">л</span></div>
+    <div class="sub">цель ${fmtL(wGoal)} л</div>
+    ${vizRipple(wPct)}
+    <button class="wbtn" onclick="addWater(250)">＋250 мл</button>
+  </div>`;
+
+  const parts = `<div class="card fade">
+    <div class="label">Из чего складывается</div>
+    ${vizBars([["сон", d.S, "#C837AB"], ["еда", d.N, "#FF8A3D"], ["вода", d.W, "#5B6CFF"], ["восст.", d.E, "#8F84FF"]])}
+    <div class="sub" style="font-size:12px;margin-top:10px">Нет данных — показатель не учитывается и не тянет индекс вниз.</div>
+  </div>`;
+
+  return head + strip + chipHtml + `
+  <div class="carousel fade">${sleepCard}${recCard}</div>
+  <div class="bento2 fade">${foodCard}${waterCard}</div>
+  ${parts}`;
 }
+
+// ---------- шторка еды и вода ----------
+function openFood() {
+  sheet = "food"; renderFood(true);
+}
+function renderFood(first) {
+  const html = `<h3>Еда сегодня</h3>${mealRate(foodOf(todayOf(data.me)))}`;
+  if (first) openSheet(html); else $("#sheet").innerHTML = `<div class="grab"></div>${html}`;
+}
+async function addWater(ml) {
+  if (sending) return; sending = true; tap();
+  const pre = todayOf(data.me).li;
+  const ok = await call("water", { ml });
+  sending = false;
+  if (ok) {
+    const post = todayOf(data.me).li, dl = pre != null && post != null ? post - pre : null;
+    success(); toast(`💧 +${ml} мл · LI ${post ?? "—"}${dl ? ` (${dl > 0 ? "+" : ""}${dl})` : ""}`);
+  }
+}
+function undoWater() { tap(); call("undo_water", {}, "↩️ Вода отменена"); }
 
 // ---------- статистика ----------
 function bars(get, fmt) {
@@ -398,7 +578,8 @@ function viewWeek() {
   <div class="card fade"><div class="label">14 дней</div>${sleep ? bars(get, fmt) + legend() : heatmap()}</div>
   ${sleep ? `<div class="card fade"><div class="label">Режим сна · 2 недели</div>${regime()}</div>` : ""}
   <div class="card fade"><div class="label">Дни недели</div>${weekdays(data.me)}</div>
-  <div class="card fade"><div class="label">Месяц <span style="text-transform:none;letter-spacing:0;font-weight:500">нажми на день, чтобы изменить</span></div>${month(data.me)}</div>
+  <div class="card fade"><div class="label">Месяц <button class="link" onclick="openYear()">Весь год →</button></div>${month(data.me)}
+    <div class="sub" style="font-size:12px;margin-top:8px">Нажми на день, чтобы изменить</div></div>
   <div class="card fade days">
     <div class="row" style="grid-template-columns:repeat(${S.length + 1},1fr)"><span>День</span>${S.map((s) => `<span>${S.length > 1 ? esc(s.name) : sleep ? "Сон" : "Еда"}</span>`).join("")}</div>
     ${rows}
@@ -461,6 +642,8 @@ function viewSettings() {
       .map((v) => `<option value="${v}" ${v === g.sleep ? "selected" : ""}>${hm(v)}</option>`).join("")}</select></div>
     <div class="item"><span>🍽 Хороших приёмов в день</span><div class="seg mini">${[1, 2, 3].map((v) =>
       `<button class="${v === g.food ? "on" : ""}" onclick="gFood=${v};select();this.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===this))">${v}</button>`).join("")}</div></div>
+    <div class="item"><span>💧 Вода в день</span><select class="time" id="s-gwater">${[1000, 1500, 2000, 2500, 3000, 3500]
+      .map((v) => `<option value="${v}" ${v === (g.water || 2000) ? "selected" : ""}>${fmtL(v)} л</option>`).join("")}</select></div>
     <div class="item"><span>🗓 Итоги недели в вс, 20:00</span>${sw("s-report", g.report !== false)}</div>
   </div>
   <div class="card fade">
@@ -638,7 +821,7 @@ async function saveSettings() {
   await call("settings", {
     name: $("#s-name").value.trim(), tz: $("#s-tz").value.trim(), reminders: $("#s-rem").checked,
     times: { sleep: $("#s-sleep").value, lunch: $("#s-lunch").value, dinner: $("#s-dinner").value, bed: $("#s-bed").value },
-    goals: { sleep: +$("#s-gsleep").value, food: gFood, report: $("#s-report").checked },
+    goals: { sleep: +$("#s-gsleep").value, food: gFood, water: +$("#s-gwater").value, report: $("#s-report").checked },
     solo: $("#s-solo").checked,
   }, "Сохранено ✅");
   if ($("#s-save")) $("#s-save").disabled = false;
@@ -654,3 +837,112 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && da
 
 if (!tg.initData) fail("Открой это приложение из Telegram, через кнопку «Приложение» в боте.");
 else call("dashboard");
+
+// ---------- год в квадратиках ----------
+let year = null, yearMode = "sleep";
+const MON_SHORT = ["Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек"];
+async function openYear() {
+  sheet = "year"; tap();
+  openSheet(`<h3>Год</h3><div class="spin" style="margin:30px auto"></div>`);
+  try {
+    const r = await fetch(API, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-init-data": tg.initData },
+      body: JSON.stringify({ action: "year" }),
+    });
+    if (!r.ok) throw 0;
+    year = await r.json();
+    if (sheet === "year") renderYear();
+  } catch (e) { toast("Не получилось загрузить год 😕"); closeSheet(); }
+}
+function yColor(d, g, mode) {
+  if (!d) return null;
+  if (mode === "sleep") {
+    if (!d.s) return null;
+    return d.s >= g.sleep ? "#22c55e" : d.s >= g.sleep - 60 ? "#84cc16" : d.s >= g.sleep - 120 ? "#f59e0b" : "#f97316";
+  }
+  return d.f < 0 ? null : ["#f97316", "#f59e0b", "#84cc16", "#22c55e"][d.f];
+}
+function yearByDate() { const m = {}; for (const d of year.days) m[d.day] = d; return m; }
+function renderYear() {
+  const g = year.goals, map = yearByDate(), Y = +year.year, today = year.days[year.days.length - 1]?.day;
+  const rows = MON_SHORT.map((name, mi) => {
+    const len = new Date(Date.UTC(Y, mi + 1, 0)).getUTCDate();
+    let cells = "";
+    for (let dd = 1; dd <= 31; dd++) {
+      if (dd > len) { cells += `<i class="yc none"></i>`; continue; }
+      const key = `${Y}-${String(mi + 1).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+      const c = yColor(map[key], g, yearMode);
+      cells += `<i class="yc ${key > today ? "future" : ""} ${key === today ? "today" : ""}" style="${c ? `background:${c}` : ""}"></i>`;
+    }
+    return `<div class="yrow"><span>${name}</span><div class="ycells">${cells}</div></div>`;
+  }).join("");
+  const sleepDays = year.days.filter((d) => d.s > 0), foodDays = year.days.filter((d) => d.f >= 0);
+  const okSleep = sleepDays.filter((d) => d.s >= g.sleep).length, okFood = foodDays.filter((d) => d.f >= g.food).length;
+  const totalH = Math.round(sleepDays.reduce((a, d) => a + d.s, 0) / 60);
+  $("#sheet").innerHTML = `<div class="grab"></div>
+    <h3>${year.year} в квадратиках</h3>
+    <div class="seg">
+      <button class="${yearMode === "sleep" ? "on" : ""}" onclick="yearMode='sleep';select();renderYear()">😴 Сон</button>
+      <button class="${yearMode === "food" ? "on" : ""}" onclick="yearMode='food';select();renderYear()">🍽 Еда</button>
+    </div>
+    <div class="tiles" style="margin-bottom:14px">${yearMode === "sleep"
+      ? `<div class="tile"><b>${totalH} ч</b><span>проспано</span></div><div class="tile"><b>${okSleep}</b><span>ночей по цели</span></div><div class="tile"><b>${sleepDays.length}</b><span>дней с записью</span></div>`
+      : `<div class="tile"><b>${okFood}</b><span>дней по цели</span></div><div class="tile"><b>${foodDays.filter((d) => d.f === 3).length}</b><span>идеальных</span></div><div class="tile"><b>${foodDays.length}</b><span>дней с записью</span></div>`}</div>
+    <div class="year">${rows}</div>
+    <div class="gap"></div>
+    <button class="btn" onclick="makeWallpaper()">🖼 Сделать обои</button>
+    <div id="wall"></div>`;
+}
+
+// рисуем обои 1170×2532 (под экран телефона) и показываем картинкой — её можно сохранить
+function makeWallpaper() {
+  tap();
+  const W = 1170, H = 2532, cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const x = cv.getContext("2d");
+  const bg = x.createLinearGradient(0, 0, 0, H);
+  if (yearMode === "sleep") { bg.addColorStop(0, "#020617"); bg.addColorStop(0.6, "#1e1b4b"); bg.addColorStop(1, "#3b0764"); }
+  else { bg.addColorStop(0, "#052e16"); bg.addColorStop(0.6, "#14532d"); bg.addColorStop(1, "#1e3a8a"); }
+  x.fillStyle = bg; x.fillRect(0, 0, W, H);
+  // звёзды на фоне
+  let seed = 3; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  for (let i = 0; i < 140; i++) { x.globalAlpha = 0.15 + rnd() * 0.5; x.fillStyle = "#fff"; x.beginPath(); x.arc(rnd() * W, rnd() * H, 1 + rnd() * 2.5, 0, 7); x.fill(); }
+  x.globalAlpha = 1;
+
+  const g = year.goals, map = yearByDate(), Y = +year.year, today = year.days[year.days.length - 1]?.day;
+  const font = "-apple-system,'SF Pro Display',system-ui,sans-serif";
+  x.fillStyle = "#fff"; x.textAlign = "center";
+  x.font = `800 150px ${font}`; x.fillText(String(Y), W / 2, 760);
+  x.font = `500 46px ${font}`; x.globalAlpha = 0.7;
+  x.fillText(yearMode === "sleep" ? "мой сон" : "моя еда", W / 2, 840); x.globalAlpha = 1;
+
+  const left = 150, top = 960, cell = 26, gap = 4.5, step = cell + gap;
+  x.textAlign = "right"; x.font = `600 26px ${font}`;
+  const rr = (px, py, s, r) => { x.beginPath(); if (x.roundRect) x.roundRect(px, py, s, s, r); else x.rect(px, py, s, s); x.fill(); };
+  for (let mi = 0; mi < 12; mi++) {
+    const y = top + mi * (step + 34);
+    x.fillStyle = "rgba(255,255,255,.55)"; x.fillText(MON_SHORT[mi], left - 18, y + cell - 3);
+    const len = new Date(Date.UTC(Y, mi + 1, 0)).getUTCDate();
+    for (let dd = 1; dd <= len; dd++) {
+      const key = `${Y}-${String(mi + 1).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+      const c = yColor(map[key], g, yearMode);
+      x.fillStyle = c || (key > today ? "rgba(255,255,255,.04)" : "rgba(255,255,255,.12)");
+      rr(left + (dd - 1) * step, y, cell, 7);
+    }
+  }
+  // подпись снизу
+  const days = year.days.filter((d) => (yearMode === "sleep" ? d.s > 0 : d.f >= 0));
+  const ok = yearMode === "sleep" ? days.filter((d) => d.s >= g.sleep).length : days.filter((d) => d.f >= g.food).length;
+  x.textAlign = "center"; x.fillStyle = "#fff"; x.font = `700 52px ${font}`;
+  x.fillText(`${ok} ${yearMode === "sleep" ? "ночей" : "дней"} по цели`, W / 2, 1900);
+  x.globalAlpha = 0.5; x.font = `500 34px ${font}`;
+  x.fillText(yearMode === "sleep" ? `цель — ${hm(g.sleep)}` : `цель — ${g.food} из 3 приёмов хорошо`, W / 2, 1956);
+  x.globalAlpha = 1;
+
+  const url = cv.toDataURL("image/png");
+  $("#wall").innerHTML = `<div class="sub" style="text-align:center;margin:14px 0 8px">Нажми и удерживай картинку → «Сохранить»</div>
+    <img src="${url}" alt="Обои" style="width:100%;border-radius:18px;display:block">`;
+  success();
+  setTimeout(() => $("#wall img")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+}
