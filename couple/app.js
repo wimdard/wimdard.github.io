@@ -5,7 +5,7 @@ try { tg.setHeaderColor("#050508"); tg.setBackgroundColor("#050508"); tg.setBott
 try { tg.disableVerticalSwipes(); } catch (e) {}
 // настройки — в системном меню ⋯ Telegram, «назад» — системной стрелкой
 try { tg.SettingsButton.show(); tg.SettingsButton.onClick(() => goTab("settings")); } catch (e) {}
-try { tg.BackButton.onClick(() => (sheet ? closeSheet() : goTab("today"))); } catch (e) {}
+try { tg.BackButton.onClick(() => (document.body.classList.contains("sheet-open") ? closeSheet() : goTab("today"))); } catch (e) {}
 
 const KINDS = {
   breakfast: { e: "🍳", t: "Завтрак" },
@@ -510,7 +510,7 @@ function viewToday() {
   const streak = tile("streak", "t-streak", `<div class="tl">Серия</div><div class="tgrow"></div>
     <div class="tv">${matrix(st, 40)}<span>${dni(st)}</span></div><div class="ts">LI ≥ 70 подряд</div>${vizTrack(me.days)}`);
   const focusOn = !me.reminders;
-  const focus = `<div class="tile t-focus ${focusOn ? "" : "dim"}"><div class="tl">Фокус</div>
+  const focus = `<div data-grad="focus" class="tile t-focus ${focusOn ? "" : "dim"}"><div class="tl">Фокус</div>
     <label class="fsw"><input type="checkbox" ${focusOn ? "checked" : ""} onchange="setFocus(this.checked)"><i></i></label></div>`;
   const water = tile("water", `t-water ${d.water_ml ? "" : "dim"}`, `<div class="tl">Вода ${d.water_ml ? `<button class="tlink" onclick="event.stopPropagation();undoWater()" aria-label="Отменить последнюю">${ICON.undo}</button>` : ""}</div>
     <div class="tgrow"></div><div class="tv">${d.water_ml ? matrix(fmtL(d.water_ml), 30) : DASH(30)}<sup>L</sup></div><div class="ts">цель ${fmtL(wGoal)} L</div>
@@ -854,6 +854,7 @@ function viewSettings() {
     <div class="label">Пара</div>
     <div class="item"><span>🔒 Соло-режим<small class="hint">Вы не видите данные друг друга, «сердечки» не отправляются</small></span>${sw("s-solo", m.solo)}</div>
   </div>
+  ${gradSection()}
   <div class="card fade">
     <div class="label">Профиль</div>
     <label class="muted" style="font-size:13px">Имя<input class="field" id="s-name" value="${esc(m.name)}" maxlength="30"></label>
@@ -872,10 +873,10 @@ function openSheet(html) {
 }
 function closeSheet() {
   document.body.classList.remove("sheet-open");
-  tg.BackButton.hide(); sheet = null;
+  if (tab === "today") tg.BackButton.hide(); sheet = null;
   document.activeElement?.blur();
 }
-tg.BackButton.onClick(closeSheet);
+// «назад» обрабатывается в начале файла
 
 // оценка приёма пищи: повторное нажатие на ту же оценку снимает её
 async function rateMeal(kind, rating) {
@@ -1144,3 +1145,120 @@ function makeWallpaper() {
   success();
   setTimeout(() => $("#wall img")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
 }
+
+// ---------- редактируемые градиенты блоков ----------
+const GRADS = {
+  li:      { n: "Баланс",         a: 180, c: ["#1E9C72", "#0F5A44", "#062A20"] },
+  sleep:   { n: "Сон",            a: 180, c: ["#C837AB", "#8E2BB0", "#5B147A"] },
+  rec:     { n: "Восстановление", a: 180, c: ["#5A4FCF", "#2A237A", "#191645"] },
+  regime:  { n: "Режим",          a: 180, c: ["#1FA2C4", "#11607E", "#082A3A"] },
+  debt:    { n: "Долг сна",       a: 180, c: ["#F0A23A", "#B5561A", "#4A1C08"] },
+  streak:  { n: "Серия",          a: 180, c: ["#16171F", "#0D0E14", "#0D0E14"] },
+  focus:   { n: "Фокус",          a: 180, c: ["#2B3FA8", "#1A2A6E", "#0B1026"] },
+  water:   { n: "Вода",           a: 200, c: ["#5B6CFF", "#1A2370", "#0D0E14"] },
+  quality: { n: "Качество сна",   a: 200, c: ["#8E2BB0", "#3A1250", "#0D0E14"] },
+  trend:   { n: "Тренд",          a: 200, c: ["#1E9C72", "#0F3A2E", "#0D0E14"] },
+  food:    { n: "Еда",            a: 270, c: ["#FF8A3D", "#E8531E", "#2A0E07"] },
+};
+const PRESETS = [
+  ["Аметист", ["#C837AB", "#8E2BB0", "#5B147A"]], ["Индиго", ["#5A4FCF", "#2A237A", "#191645"]],
+  ["Мята", ["#1E9C72", "#0F5A44", "#062A20"]], ["Лагуна", ["#1FA2C4", "#11607E", "#082A3A"]],
+  ["Янтарь", ["#F0A23A", "#B5561A", "#4A1C08"]], ["Закат", ["#FF8A3D", "#E8531E", "#2A0E07"]],
+  ["Роза", ["#FF6FB5", "#B0306E", "#3A0B22"]], ["Лёд", ["#BFD6FF", "#5B6CFF", "#121A4A"]],
+  ["Лайм", ["#D4FF5E", "#5AA51E", "#0F2A08"]], ["Коралл", ["#FF9A8B", "#FF4F5A", "#3A0A14"]],
+  ["Небо", ["#7DE2FC", "#3A7BD5", "#0B1A3A"]], ["Графит", ["#3A3D4A", "#1A1B22", "#0D0E14"]],
+];
+let gradUser = {};
+try { gradUser = JSON.parse(localStorage.getItem("grads") || "{}"); } catch (e) {}
+const gradOf = (k) => ({ ...GRADS[k], ...(gradUser[k] || {}) });
+const gradCss = (g) => `linear-gradient(${g.a}deg, ${g.c[0]} 0%, ${g.c[1]} 55%, ${g.c[2]} 100%)`;
+function applyGrads() {
+  const r = document.documentElement.style;
+  for (const k of Object.keys(GRADS)) r.setProperty(`--gr-${k}`, gradCss(gradOf(k)));
+}
+let gradSaveT = 0;
+function saveGrads() {
+  const v = JSON.stringify(gradUser);
+  try { localStorage.setItem("grads", v); } catch (e) {}
+  clearTimeout(gradSaveT); // в облако Telegram — чтобы цвета были и на другом телефоне
+  gradSaveT = setTimeout(() => { try { tg.CloudStorage?.setItem("grads", v); } catch (e) {} }, 400);
+}
+applyGrads();
+try {
+  tg.CloudStorage?.getItem("grads", (err, v) => {
+    if (err || !v) return;
+    try { gradUser = JSON.parse(v); localStorage.setItem("grads", v); applyGrads(); } catch (e) {}
+  });
+} catch (e) {}
+
+// редактор
+let gEdit = null;
+function openGrad(k) {
+  if (!GRADS[k]) return;
+  const g = gradOf(k);
+  gEdit = { k, a: g.a, c: [...g.c] };
+  sheet = "grad"; openSheet(gradHtml());
+}
+function gradHtml() {
+  const g = gEdit, base = GRADS[g.k];
+  return `<h3>Градиент · ${esc(base.n)}</h3>
+  <div class="gprev" id="g-prev" style="background:${gradCss(g)}"><span>${esc(base.n)}</span>${matrix("84", 40)}</div>
+  <div class="gstops">${["Начало", "Середина", "Конец"].map((l, i) => `
+    <label class="gstop"><input type="color" value="${g.c[i]}" oninput="gSet(${i}, this.value)"><i style="background:${g.c[i]}" id="g-sw${i}"></i><span>${l}</span></label>`).join("")}
+  </div>
+  <div class="item"><span>Угол <b id="g-ang">${g.a}°</b></span>
+    <input class="grange" type="range" min="0" max="360" step="5" value="${g.a}" oninput="gAngle(this.value)"></div>
+  <div class="label" style="margin-top:12px">Пресеты</div>
+  <div class="gpresets">${PRESETS.map(([n, c], i) => `<button class="gp" style="background:${gradCss({ a: 160, c })}" onclick="gPreset(${i})" aria-label="${n}"></button>`).join("")}</div>
+  <div class="grow2">
+    <button class="btn ghost" onclick="gReset()">Сбросить</button>
+    <button class="btn" onclick="gDone()">Готово</button>
+  </div>`;
+}
+function gLive() {
+  gradUser[gEdit.k] = { a: gEdit.a, c: [...gEdit.c] };
+  applyGrads();
+  const p = $("#g-prev"); if (p) p.style.background = gradCss(gEdit);
+  gEdit.c.forEach((c, i) => { const s = $("#g-sw" + i); if (s) s.style.background = c; });
+  saveGrads();
+}
+function gSet(i, v) { gEdit.c[i] = v; gLive(); }
+function gAngle(v) { gEdit.a = +v; $("#g-ang").textContent = v + "°"; gLive(); }
+function gPreset(i) { select(); gEdit.c = [...PRESETS[i][1]]; gLive(); $("#sheet").innerHTML = `<div class="grab"></div>${gradHtml()}`; }
+function gReset() {
+  select(); delete gradUser[gEdit.k]; applyGrads(); saveGrads();
+  const g = GRADS[gEdit.k]; gEdit.a = g.a; gEdit.c = [...g.c];
+  $("#sheet").innerHTML = `<div class="grab"></div>${gradHtml()}`;
+}
+function gDone() { success(); closeSheet(); if (tab === "settings") render(); }
+function gResetAll() { tap(); gradUser = {}; applyGrads(); saveGrads(); toast("🎨 Цвета по умолчанию"); render(); }
+
+// секция в настройках
+function gradSection() {
+  return `<div class="card fade">
+    <div class="label">Оформление блоков</div>
+    <div class="ggrid">${Object.keys(GRADS).map((k) => `<button class="gcell" onclick="openGrad('${k}')"><i style="background:var(--gr-${k})"></i><span>${GRADS[k].n}</span></button>`).join("")}</div>
+    <div class="sub" style="font-size:12px">Совет: на главном экране долго удерживай любой блок — откроется его градиент.</div>
+    ${Object.keys(gradUser).length ? `<button class="link" style="margin-top:8px" onclick="gResetAll()">↺ Вернуть все цвета</button>` : ""}
+  </div>`;
+}
+
+// долгое нажатие на блок на главном → редактор
+(function longPress() {
+  const view = document.getElementById("view");
+  if (!view) return;
+  let t = 0, sx = 0, sy = 0, fired = false;
+  const cancel = () => clearTimeout(t);
+  view.addEventListener("pointerdown", (e) => {
+    const el = e.target.closest("[data-grad],[data-key]");
+    if (!el || tab !== "today" || e.target.closest("input,label.fsw,.hico,.tlink,.stars,button.star")) return;
+    const k = el.dataset.grad || el.dataset.key;
+    if (!GRADS[k]) return;
+    fired = false; sx = e.clientX; sy = e.clientY;
+    t = setTimeout(() => { fired = true; tg.HapticFeedback?.impactOccurred("medium"); openGrad(k); }, 550);
+  });
+  view.addEventListener("pointermove", (e) => { if (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10) cancel(); });
+  ["pointerup", "pointercancel", "pointerleave"].forEach((ev) => view.addEventListener(ev, cancel));
+  view.addEventListener("click", (e) => { if (fired) { e.preventDefault(); e.stopPropagation(); fired = false; } }, true);
+  view.addEventListener("contextmenu", (e) => { if (e.target.closest("[data-grad],[data-key]")) e.preventDefault(); });
+})();

@@ -413,7 +413,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-appearance:none;appearanc
 .hcard{flex:0 0 calc(100% - 48px);scroll-snap-align:center;position:relative;overflow:hidden;border-radius:28px;height:250px;padding:18px;display:flex;flex-direction:column;align-items:center;color:#fff;box-shadow:var(--rim)}
 .h-sleep{background:linear-gradient(180deg,#C837AB 0%,#8E2BB0 55%,#5B147A 100%)}
 .h-rec{background:linear-gradient(180deg,#5A4FCF 0%,#2A237A 60%,#191645 100%)}
-.hcard.nodata{background:linear-gradient(180deg,#24252F 0%,#14151C 100%)}
+.hcard.nodata{filter:saturate(.3) brightness(.65)}
 .htop{align-self:stretch;display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:500;color:rgba(255,255,255,.85);min-height:32px}
 .hico{width:32px;height:32px;border-radius:50%;border:0;display:grid;place-items:center;color:#fff;background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
 .hico:active{transform:scale(.9)}
@@ -481,6 +481,30 @@ body.empty-day .dock .add.main{animation:soft 2.4s ease-in-out infinite}
 .qdots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.2)}
 .qdots i.on{background:#FFC46B}
 .spark{width:100%;height:34px;margin-top:4px}
+
+/* редактируемые градиенты: каждый блок берёт фон из своей переменной */
+.h-li{background:var(--gr-li)}.h-sleep{background:var(--gr-sleep)}.h-rec{background:var(--gr-rec)}
+.h-reg{background:var(--gr-regime)}.h-debt{background:var(--gr-debt)}
+.t-streak{background:var(--gr-streak)}.t-focus{background:var(--gr-focus)}.t-water{background:var(--gr-water)}
+.t-qual{background:var(--gr-quality)}.t-trend{background:var(--gr-trend)}.t-food{background:var(--gr-food)}
+.hcard.nodata{filter:saturate(.3) brightness(.65)}
+.hcard,.tile{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.gprev{height:130px;border-radius:24px;box-shadow:var(--rim);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#fff;margin-bottom:14px;transition:background .15s}
+.gprev span{font-size:14px;font-weight:500;opacity:.85}
+.gstops{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:6px}
+.gstop{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:var(--hint)}
+.gstop input{position:absolute;inset:0;width:100%;height:56px;opacity:0;cursor:pointer}
+.gstop i{width:56px;height:56px;border-radius:50%;box-shadow:var(--rim),0 4px 14px rgba(0,0,0,.4)}
+.grange{flex:1;max-width:60%;accent-color:#fff}
+.gpresets{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:16px}
+.gp{aspect-ratio:1;border:0;border-radius:50%;box-shadow:var(--rim)}
+.gp:active{transform:scale(.9)}
+.grow2{display:grid;grid-template-columns:1fr 2fr;gap:10px}
+.btn.ghost{background:rgba(255,255,255,.08);color:var(--text)}
+.ggrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px}
+.gcell{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--text);font-size:11px;padding:0}
+.gcell i{width:100%;aspect-ratio:1;border-radius:16px;box-shadow:var(--rim)}
+.gcell span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 </style>
 </head>
 <body>
@@ -510,6 +534,6 @@ body.empty-day .dock .add.main{animation:soft 2.4s ease-in-out infinite}
 <div class="sheet" id="sheet"></div>
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=1798587429"></script>
+<script src="app.js?v=1798587984"></script>
 </body>
 </html>
