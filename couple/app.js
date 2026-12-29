@@ -1147,34 +1147,65 @@ function makeWallpaper() {
 }
 
 // ---------- редактируемые градиенты блоков ----------
+// ---------- редактируемые меш-градиенты блоков ----------
+// s — форма света: из-за неё блок «закругляется» цветом (светлые края, тёмный центр, светящиеся полосы)
+const GSTYLES = {
+  edge:   "Подушка",   // светлые края, тёмная середина
+  band:   "Полоса",    // светящаяся полоса по центру
+  top:    "Сияние",    // свечение сверху на тёмном
+  orb:    "Сфера",     // светящийся шар
+  blob:   "Пятна",     // мягкие пятна
+  split:  "Сэндвич",   // свет сверху и снизу, тёмная середина
+  sunset: "Закат",     // вертикальный переход + свет снизу
+  diag:   "Вихрь",     // мягкие диагональные волны
+  linear: "Линейный",
+};
+const ANGLED = ["linear", "sunset", "diag"];
 const GRADS = {
-  li:      { n: "Баланс",         a: 180, c: ["#1E9C72", "#0F5A44", "#062A20"] },
-  sleep:   { n: "Сон",            a: 180, c: ["#C837AB", "#8E2BB0", "#5B147A"] },
-  rec:     { n: "Восстановление", a: 180, c: ["#5A4FCF", "#2A237A", "#191645"] },
-  regime:  { n: "Режим",          a: 180, c: ["#1FA2C4", "#11607E", "#082A3A"] },
-  debt:    { n: "Долг сна",       a: 180, c: ["#F0A23A", "#B5561A", "#4A1C08"] },
-  streak:  { n: "Серия",          a: 180, c: ["#16171F", "#0D0E14", "#0D0E14"] },
-  focus:   { n: "Фокус",          a: 180, c: ["#2B3FA8", "#1A2A6E", "#0B1026"] },
-  water:   { n: "Вода",           a: 200, c: ["#5B6CFF", "#1A2370", "#0D0E14"] },
-  quality: { n: "Качество сна",   a: 200, c: ["#8E2BB0", "#3A1250", "#0D0E14"] },
-  trend:   { n: "Тренд",          a: 200, c: ["#1E9C72", "#0F3A2E", "#0D0E14"] },
-  food:    { n: "Еда",            a: 270, c: ["#FF8A3D", "#E8531E", "#2A0E07"] },
+  li:      { n: "Баланс",         s: "band",   a: 180, c: ["#C6FF4D", "#3E8F1E", "#071A06"] },
+  sleep:   { n: "Сон",            s: "edge",   a: 180, c: ["#FF7AD9", "#8E2BB0", "#14031C"] },
+  rec:     { n: "Восстановление", s: "top",    a: 180, c: ["#8A7CFF", "#3A2BA8", "#050508"] },
+  regime:  { n: "Режим",          s: "band",   a: 180, c: ["#5BB8FF", "#1A4FD6", "#040A1F"] },
+  debt:    { n: "Долг сна",       s: "sunset", a: 180, c: ["#FFB27A", "#FF6A1E", "#B3121B"] },
+  streak:  { n: "Серия",          s: "top",    a: 180, c: ["#6B5BFF", "#24185E", "#050508"] },
+  focus:   { n: "Фокус",          s: "diag",   a: 135, c: ["#2B3FA8", "#7EC8FF", "#050B1E"] },
+  water:   { n: "Вода",           s: "orb",    a: 180, c: ["#9FD8FF", "#2F6BFF", "#060C26"] },
+  quality: { n: "Качество сна",   s: "edge",   a: 180, c: ["#FF6FD8", "#7A1E6E", "#12030F"] },
+  trend:   { n: "Тренд",          s: "blob",   a: 180, c: ["#C6FF4D", "#6B4BFF", "#0B140A"] },
+  food:    { n: "Еда",            s: "split",  a: 180, c: ["#FF9A3D", "#FF5FA8", "#160708"] },
 };
 const PRESETS = [
-  ["Аметист", ["#C837AB", "#8E2BB0", "#5B147A"]], ["Индиго", ["#5A4FCF", "#2A237A", "#191645"]],
-  ["Мята", ["#1E9C72", "#0F5A44", "#062A20"]], ["Лагуна", ["#1FA2C4", "#11607E", "#082A3A"]],
-  ["Янтарь", ["#F0A23A", "#B5561A", "#4A1C08"]], ["Закат", ["#FF8A3D", "#E8531E", "#2A0E07"]],
-  ["Роза", ["#FF6FB5", "#B0306E", "#3A0B22"]], ["Лёд", ["#BFD6FF", "#5B6CFF", "#121A4A"]],
-  ["Лайм", ["#D4FF5E", "#5AA51E", "#0F2A08"]], ["Коралл", ["#FF9A8B", "#FF4F5A", "#3A0A14"]],
-  ["Небо", ["#7DE2FC", "#3A7BD5", "#0B1A3A"]], ["Графит", ["#3A3D4A", "#1A1B22", "#0D0E14"]],
+  ["Закат", "sunset", ["#FFB27A", "#FF6A1E", "#B3121B"]], ["Кислота", "blob", ["#6B4BFF", "#2A9DFF", "#B6F03C"]],
+  ["Неон-лес", "band", ["#C6FF4D", "#3E8F1E", "#071A06"]], ["Вихрь", "diag", ["#7EC8FF", "#C0307E", "#0E4A4A"]],
+  ["Слива", "edge", ["#FF7AD9", "#8E2BB0", "#14031C"]], ["Цитрус", "diag", ["#FF8A1E", "#9AD0FF", "#000000"]],
+  ["Сэндвич", "split", ["#FF9A3D", "#FF5FA8", "#160708"]], ["Лайм", "band", ["#D4FF5E", "#4E9A1E", "#071A06"]],
+  ["Зефир", "linear", ["#FF5FA8", "#F2D9FF", "#8E9BFF"]], ["Туманность", "top", ["#8A6BFF", "#3A2BA8", "#050508"]],
+  ["Электро", "band", ["#5BB8FF", "#1A4FD6", "#040A1F"]], ["Рубин", "orb", ["#FF6FD8", "#B0186E", "#1A0306"]],
 ];
 let gradUser = {};
 try { gradUser = JSON.parse(localStorage.getItem("grads") || "{}"); } catch (e) {}
 const gradOf = (k) => ({ ...GRADS[k], ...(gradUser[k] || {}) });
-const gradCss = (g) => `linear-gradient(${g.a}deg, ${g.c[0]} 0%, ${g.c[1]} 55%, ${g.c[2]} 100%)`;
+function gradCss(g) {
+  const [c0, c1, c2] = g.c, a = g.a ?? 180;
+  switch (g.s) {
+    case "edge":   return `radial-gradient(72% 62% at 50% 52%, ${c2} 0%, ${c2}d9 34%, ${c2}00 80%), radial-gradient(130% 130% at 50% 50%, ${c1} 35%, ${c0} 100%)`;
+    case "band":   return `radial-gradient(150% 34% at 50% 52%, ${c0} 0%, ${c1} 42%, ${c1}00 88%), radial-gradient(120% 90% at 50% 50%, ${c1}55, ${c2} 75%)`;
+    case "top":    return `radial-gradient(115% 72% at 50% -8%, ${c0} 0%, ${c1} 42%, ${c1}00 82%), ${c2}`;
+    case "orb":    return `radial-gradient(34% 36% at 50% 44%, #ffffffcc 0%, ${c0} 24%, ${c1} 58%, ${c1}00 82%), radial-gradient(130% 110% at 50% 50%, ${c1}66, ${c2} 72%)`;
+    case "blob":   return `radial-gradient(46% 42% at 32% 64%, ${c0} 0%, ${c0}00 72%), radial-gradient(48% 46% at 70% 36%, ${c1} 0%, ${c1}00 72%), ${c2}`;
+    case "split":  return `radial-gradient(150% 48% at 50% -4%, ${c0} 0%, ${c0}00 78%), radial-gradient(150% 48% at 50% 104%, ${c1} 0%, ${c1}00 78%), ${c2}`;
+    case "sunset": return `radial-gradient(95% 55% at 50% 108%, ${c0} 0%, ${c0}00 72%), linear-gradient(${a}deg, ${c2} 0%, ${c1} 55%, ${c0} 100%)`;
+    case "diag":   return `radial-gradient(120% 80% at 50% 115%, ${c2}cc, ${c2}00 65%), repeating-linear-gradient(${a}deg, ${c0} 0%, ${c1} 17%, ${c0} 34%)`;
+    default:       return `linear-gradient(${a}deg, ${c0} 0%, ${c1} 55%, ${c2} 100%)`;
+  }
+}
 function applyGrads() {
   const r = document.documentElement.style;
-  for (const k of Object.keys(GRADS)) r.setProperty(`--gr-${k}`, gradCss(gradOf(k)));
+  for (const k of Object.keys(GRADS)) {
+    const g = gradOf(k);
+    r.setProperty(`--gr-${k}`, gradCss(g));
+    r.setProperty(`--gl-${k}`, g.c[0] + "99"); // цвет свечения кромки
+  }
 }
 let gradSaveT = 0;
 function saveGrads() {
@@ -1196,39 +1227,44 @@ let gEdit = null;
 function openGrad(k) {
   if (!GRADS[k]) return;
   const g = gradOf(k);
-  gEdit = { k, a: g.a, c: [...g.c] };
+  gEdit = { k, s: g.s, a: g.a, c: [...g.c] };
   sheet = "grad"; openSheet(gradHtml());
 }
 function gradHtml() {
   const g = gEdit, base = GRADS[g.k];
   return `<h3>Градиент · ${esc(base.n)}</h3>
-  <div class="gprev" id="g-prev" style="background:${gradCss(g)}"><span>${esc(base.n)}</span>${matrix("84", 40)}</div>
-  <div class="gstops">${["Начало", "Середина", "Конец"].map((l, i) => `
+  <div class="gprev mesh" id="g-prev" style="background:${gradCss(g)};--glow:${g.c[0]}99"><span>${esc(base.n)}</span>${matrix("84", 40)}</div>
+  <div class="label">Форма света</div>
+  <div class="gshapes">${Object.entries(GSTYLES).map(([s, n]) => `<button class="gsh ${s === g.s ? "on" : ""}" onclick="gShape('${s}')"><i class="mesh" style="background:${gradCss({ ...g, s })};--glow:${g.c[0]}99"></i><span>${n}</span></button>`).join("")}</div>
+  <div class="label" style="margin-top:12px">Цвета</div>
+  <div class="gstops">${["Свет", "Тон", "Глубина"].map((l, i) => `
     <label class="gstop"><input type="color" value="${g.c[i]}" oninput="gSet(${i}, this.value)"><i style="background:${g.c[i]}" id="g-sw${i}"></i><span>${l}</span></label>`).join("")}
   </div>
-  <div class="item"><span>Угол <b id="g-ang">${g.a}°</b></span>
-    <input class="grange" type="range" min="0" max="360" step="5" value="${g.a}" oninput="gAngle(this.value)"></div>
+  ${ANGLED.includes(g.s) ? `<div class="item"><span>Угол <b id="g-ang">${g.a}°</b></span>
+    <input class="grange" type="range" min="0" max="360" step="5" value="${g.a}" oninput="gAngle(this.value)"></div>` : ""}
   <div class="label" style="margin-top:12px">Пресеты</div>
-  <div class="gpresets">${PRESETS.map(([n, c], i) => `<button class="gp" style="background:${gradCss({ a: 160, c })}" onclick="gPreset(${i})" aria-label="${n}"></button>`).join("")}</div>
+  <div class="gpresets">${PRESETS.map(([n, s, c], i) => `<button class="gp mesh" style="background:${gradCss({ s, a: 135, c })};--glow:${c[0]}99" onclick="gPreset(${i})" aria-label="${n}"></button>`).join("")}</div>
   <div class="grow2">
     <button class="btn ghost" onclick="gReset()">Сбросить</button>
     <button class="btn" onclick="gDone()">Готово</button>
   </div>`;
 }
+const gRedraw = () => { $("#sheet").innerHTML = `<div class="grab"></div>${gradHtml()}`; };
 function gLive() {
-  gradUser[gEdit.k] = { a: gEdit.a, c: [...gEdit.c] };
+  gradUser[gEdit.k] = { s: gEdit.s, a: gEdit.a, c: [...gEdit.c] };
   applyGrads();
-  const p = $("#g-prev"); if (p) p.style.background = gradCss(gEdit);
+  const p = $("#g-prev"); if (p) { p.style.background = gradCss(gEdit); p.style.setProperty("--glow", gEdit.c[0] + "99"); }
   gEdit.c.forEach((c, i) => { const s = $("#g-sw" + i); if (s) s.style.background = c; });
   saveGrads();
 }
 function gSet(i, v) { gEdit.c[i] = v; gLive(); }
 function gAngle(v) { gEdit.a = +v; $("#g-ang").textContent = v + "°"; gLive(); }
-function gPreset(i) { select(); gEdit.c = [...PRESETS[i][1]]; gLive(); $("#sheet").innerHTML = `<div class="grab"></div>${gradHtml()}`; }
+function gShape(s) { select(); gEdit.s = s; gLive(); gRedraw(); }
+function gPreset(i) { select(); const [, s, c] = PRESETS[i]; gEdit.s = s; gEdit.c = [...c]; gLive(); gRedraw(); }
 function gReset() {
   select(); delete gradUser[gEdit.k]; applyGrads(); saveGrads();
-  const g = GRADS[gEdit.k]; gEdit.a = g.a; gEdit.c = [...g.c];
-  $("#sheet").innerHTML = `<div class="grab"></div>${gradHtml()}`;
+  const g = GRADS[gEdit.k]; gEdit = { k: gEdit.k, s: g.s, a: g.a, c: [...g.c] };
+  gRedraw();
 }
 function gDone() { success(); closeSheet(); if (tab === "settings") render(); }
 function gResetAll() { tap(); gradUser = {}; applyGrads(); saveGrads(); toast("🎨 Цвета по умолчанию"); render(); }
