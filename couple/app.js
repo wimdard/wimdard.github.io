@@ -1199,6 +1199,39 @@ function gradCss(g) {
     default:       return `linear-gradient(${a}deg, ${c0} 0%, ${c1} 55%, ${c2} 100%)`;
   }
 }
+// ---------- цвет текста: авто-контраст ----------
+const GSEL = { li: ".h-li", sleep: ".h-sleep", rec: ".h-rec", regime: ".h-reg", debt: ".h-debt", streak: ".t-streak",
+  focus: ".t-focus", water: ".t-water", quality: ".t-qual", trend: ".t-trend", food: ".t-food" };
+function lum(hex) {
+  const h = hex.replace("#", ""), v = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+}
+// какой цвет оказывается под цифрой в центре блока — зависит от формы света
+function underText(g) {
+  const [c0, c1, c2] = g.c.map(lum);
+  return { edge: c2 * 0.7 + c1 * 0.3, band: c0 * 0.6 + c1 * 0.4, top: c1 * 0.5 + c2 * 0.5, orb: c0 * 0.7 + 0.3,
+    blob: (c0 + c1 + c2) / 3, split: c2 * 0.6 + (c0 + c1) * 0.2, sunset: c1, diag: (c0 + c1) / 2, linear: c1 }[g.s] ?? c1;
+}
+const inkOf = (g) => (g.ink === "dark" || (g.ink !== "light" && underText(g) > 0.36) ? "dark" : "light");
+const INK_RULES = (S) => {
+  const s = (sub) => S.map((x) => `${x} ${sub}`).join(",");
+  return `${S.join(",")}{color:#0B0B12}
+  ${s(".htop")},${s(".tl")},${s(".hunit")},${s(".ts")},${s(".tv span")},${s(".tv sup")},${s(".bcolx span")},${s("span")}{color:rgba(11,11,18,.72)!important}
+  ${s(".bcolx b")}{color:#0B0B12}
+  ${s('svg circle[fill="#fff"]')},${s('svg circle[fill="#FFFFFF"]')},${s('svg circle[fill="#F5F7FA"]')}{fill:#0B0B12}
+  ${s('svg [stroke="#fff"]')},${s("svg line")}{stroke:#0B0B12}
+  ${s(".hico")},${s(".tlink")}{color:#0B0B12;background:rgba(0,0,0,.07);box-shadow:inset 0 0 0 1px rgba(0,0,0,.22)}
+  ${s(".bdots i")},${s(".qdots i")}{background:rgba(0,0,0,.14)}
+  ${s(".bdots i.on")}{background:#0B0B12;box-shadow:none}
+  ${s(".hval svg")},${s(".tv svg")}{filter:drop-shadow(0 1px 0 rgba(255,255,255,.5)) drop-shadow(0 4px 8px rgba(0,0,0,.18))}`;
+};
+function applyInk() {
+  const dark = Object.keys(GRADS).filter((k) => inkOf(gradOf(k)) === "dark").map((k) => GSEL[k]);
+  let st = document.getElementById("inkcss");
+  if (!st) { st = document.createElement("style"); st.id = "inkcss"; document.head.appendChild(st); }
+  st.textContent = INK_RULES([".ink-dark", ...dark]);
+}
 function applyGrads() {
   const r = document.documentElement.style;
   for (const k of Object.keys(GRADS)) {
@@ -1206,6 +1239,7 @@ function applyGrads() {
     r.setProperty(`--gr-${k}`, gradCss(g));
     r.setProperty(`--gl-${k}`, g.c[0] + "99"); // цвет свечения кромки
   }
+  applyInk();
 }
 let gradSaveT = 0;
 function saveGrads() {
@@ -1227,13 +1261,13 @@ let gEdit = null;
 function openGrad(k) {
   if (!GRADS[k]) return;
   const g = gradOf(k);
-  gEdit = { k, s: g.s, a: g.a, c: [...g.c] };
+  gEdit = { k, s: g.s, a: g.a, c: [...g.c], ink: g.ink || "auto" };
   sheet = "grad"; openSheet(gradHtml());
 }
 function gradHtml() {
   const g = gEdit, base = GRADS[g.k];
   return `<h3>Градиент · ${esc(base.n)}</h3>
-  <div class="gprev mesh" id="g-prev" style="background:${gradCss(g)};--glow:${g.c[0]}99"><span>${esc(base.n)}</span>${matrix("84", 40)}</div>
+  <div class="gprev mesh ${inkOf(g) === "dark" ? "ink-dark" : ""}" id="g-prev" style="background:${gradCss(g)};--glow:${g.c[0]}99"><span>${esc(base.n)}</span>${matrix("84", 40)}</div>
   <div class="label">Форма света</div>
   <div class="gshapes">${Object.entries(GSTYLES).map(([s, n]) => `<button class="gsh ${s === g.s ? "on" : ""}" onclick="gShape('${s}')"><i class="mesh" style="background:${gradCss({ ...g, s })};--glow:${g.c[0]}99"></i><span>${n}</span></button>`).join("")}</div>
   <div class="label" style="margin-top:12px">Цвета</div>
@@ -1242,6 +1276,8 @@ function gradHtml() {
   </div>
   ${ANGLED.includes(g.s) ? `<div class="item"><span>Угол <b id="g-ang">${g.a}°</b></span>
     <input class="grange" type="range" min="0" max="360" step="5" value="${g.a}" oninput="gAngle(this.value)"></div>` : ""}
+  <div class="label" style="margin-top:12px">Текст</div>
+  <div class="seg">${[["auto", `Авто · ${inkOf({ ...g, ink: "auto" }) === "dark" ? "тёмный" : "светлый"}`], ["light", "Светлый"], ["dark", "Тёмный"]].map(([v, t]) => `<button class="${g.ink === v ? "on" : ""}" ${v === "auto" ? "id=\"g-inkauto\"" : ""} onclick="gInk('${v}')">${t}</button>`).join("")}</div>
   <div class="label" style="margin-top:12px">Пресеты</div>
   <div class="gpresets">${PRESETS.map(([n, s, c], i) => `<button class="gp mesh" style="background:${gradCss({ s, a: 135, c })};--glow:${c[0]}99" onclick="gPreset(${i})" aria-label="${n}"></button>`).join("")}</div>
   <div class="grow2">
@@ -1251,19 +1287,21 @@ function gradHtml() {
 }
 const gRedraw = () => { $("#sheet").innerHTML = `<div class="grab"></div>${gradHtml()}`; };
 function gLive() {
-  gradUser[gEdit.k] = { s: gEdit.s, a: gEdit.a, c: [...gEdit.c] };
+  gradUser[gEdit.k] = { s: gEdit.s, a: gEdit.a, c: [...gEdit.c], ink: gEdit.ink };
   applyGrads();
-  const p = $("#g-prev"); if (p) { p.style.background = gradCss(gEdit); p.style.setProperty("--glow", gEdit.c[0] + "99"); }
+  const p = $("#g-prev"); if (p) { p.style.background = gradCss(gEdit); p.style.setProperty("--glow", gEdit.c[0] + "99"); p.classList.toggle("ink-dark", inkOf(gEdit) === "dark"); }
+  const ia = $("#g-inkauto"); if (ia) ia.textContent = `Авто · ${inkOf({ ...gEdit, ink: "auto" }) === "dark" ? "тёмный" : "светлый"}`;
   gEdit.c.forEach((c, i) => { const s = $("#g-sw" + i); if (s) s.style.background = c; });
   saveGrads();
 }
 function gSet(i, v) { gEdit.c[i] = v; gLive(); }
 function gAngle(v) { gEdit.a = +v; $("#g-ang").textContent = v + "°"; gLive(); }
+function gInk(v) { select(); gEdit.ink = v; gLive(); gRedraw(); }
 function gShape(s) { select(); gEdit.s = s; gLive(); gRedraw(); }
 function gPreset(i) { select(); const [, s, c] = PRESETS[i]; gEdit.s = s; gEdit.c = [...c]; gLive(); gRedraw(); }
 function gReset() {
   select(); delete gradUser[gEdit.k]; applyGrads(); saveGrads();
-  const g = GRADS[gEdit.k]; gEdit = { k: gEdit.k, s: g.s, a: g.a, c: [...g.c] };
+  const g = GRADS[gEdit.k]; gEdit = { k: gEdit.k, s: g.s, a: g.a, c: [...g.c], ink: "auto" };
   gRedraw();
 }
 function gDone() { success(); closeSheet(); if (tab === "settings") render(); }
